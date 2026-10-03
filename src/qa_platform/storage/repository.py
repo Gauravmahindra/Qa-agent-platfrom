@@ -1,4 +1,5 @@
 """All database reads and writes live here. Nothing else touches SQL."""
+
 from __future__ import annotations
 
 from typing import Any
@@ -32,7 +33,9 @@ def create_run(run_id: str, kind: str, input: Any, tags: list[str] | None, confi
         s.add(RunRecord(id=run_id, kind=kind, input=_clean(input), tags=tags or [], config=config))
 
 
-def finish_run(run_id: str, status: str, output: Any, error: str | None, duration_ms: float) -> None:
+def finish_run(
+    run_id: str, status: str, output: Any, error: str | None, duration_ms: float
+) -> None:
     with session_scope() as s:
         run = s.get(RunRecord, run_id)
         if run:
@@ -64,19 +67,37 @@ def find_run(id_prefix: str) -> RunRecord | None:
 
 # ----------------------------------------------------------------- spans
 def start_span(
-    span_id: str, run_id: str, parent_id: str | None, kind: str, name: str,
-    input: Any, model: str | None = None,
+    span_id: str,
+    run_id: str,
+    parent_id: str | None,
+    kind: str,
+    name: str,
+    input: Any,
+    model: str | None = None,
 ) -> None:
     with session_scope() as s:
-        s.add(SpanRecord(
-            id=span_id, run_id=run_id, parent_id=parent_id, kind=kind,
-            name=name[:120], input=_clean(input), model=model,
-        ))
+        s.add(
+            SpanRecord(
+                id=span_id,
+                run_id=run_id,
+                parent_id=parent_id,
+                kind=kind,
+                name=name[:120],
+                input=_clean(input),
+                model=model,
+            )
+        )
 
 
 def finish_span(
-    span_id: str, status: str, output: Any, error: str | None, duration_ms: float,
-    tokens_in: int | None = None, tokens_out: int | None = None, model: str | None = None,
+    span_id: str,
+    status: str,
+    output: Any,
+    error: str | None,
+    duration_ms: float,
+    tokens_in: int | None = None,
+    tokens_out: int | None = None,
+    model: str | None = None,
 ) -> None:
     with session_scope() as s:
         span = s.get(SpanRecord, span_id)
@@ -105,10 +126,15 @@ def add_feedback(
         raise ValueError(f"rating must be one of {RATINGS}, got '{rating}'")
     fid = new_id()
     with session_scope() as s:
-        s.add(FeedbackRecord(
-            id=fid, run_id=run_id, rating=rating,
-            comment=_clean(comment), correction=_clean(correction),
-        ))
+        s.add(
+            FeedbackRecord(
+                id=fid,
+                run_id=run_id,
+                rating=rating,
+                comment=_clean(comment),
+                correction=_clean(correction),
+            )
+        )
     return fid
 
 
@@ -132,31 +158,42 @@ def list_feedback(review_status: str | None = None) -> list[FeedbackRecord]:
 
 # ------------------------------------------------------------ evaluation
 def create_eval_run(
-    name: str, dataset: str, dataset_version: str | None = None,
-    git_sha: str | None = None, config: Any = None,
+    name: str,
+    dataset: str,
+    dataset_version: str | None = None,
+    git_sha: str | None = None,
+    config: Any = None,
 ) -> str:
     eid = new_id()
     with session_scope() as s:
-        s.add(EvalRunRecord(
-            id=eid, name=name, dataset=dataset, dataset_version=dataset_version,
-            git_sha=git_sha, config=config,
-        ))
+        s.add(
+            EvalRunRecord(
+                id=eid,
+                name=name,
+                dataset=dataset,
+                dataset_version=dataset_version,
+                git_sha=git_sha,
+                config=config,
+            )
+        )
     return eid
 
 
 def add_eval_results(eval_run_id: str, results: list[dict[str, Any]]) -> None:
     with session_scope() as s:
         for r in results:
-            s.add(EvalResultRecord(
-                eval_run_id=eval_run_id,
-                case_id=r["case_id"],
-                metric=r["metric"],
-                score=r.get("score"),
-                threshold=r.get("threshold"),
-                passed=bool(r.get("passed", False)),
-                reason=_clean(r.get("reason")),
-                details=_clean(r.get("details")),
-            ))
+            s.add(
+                EvalResultRecord(
+                    eval_run_id=eval_run_id,
+                    case_id=r["case_id"],
+                    metric=r["metric"],
+                    score=r.get("score"),
+                    threshold=r.get("threshold"),
+                    passed=bool(r.get("passed", False)),
+                    reason=_clean(r.get("reason")),
+                    details=_clean(r.get("details")),
+                )
+            )
 
 
 def finish_eval_run(eval_run_id: str, status: str) -> None:

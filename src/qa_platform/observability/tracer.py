@@ -8,6 +8,7 @@
 
 Rules: tracing never breaks the app (fail-open) and nothing is stored unsanitised.
 """
+
 from __future__ import annotations
 
 import time
@@ -93,12 +94,13 @@ def start_run(
     started = time.perf_counter()
     status, error = "succeeded", None
     try:
-        with structlog.contextvars.bound_contextvars(run_id=active.id):  # every log line gets run_id
+        # every log line inside the run gets run_id attached
+        with structlog.contextvars.bound_contextvars(run_id=active.id):
             yield active
     except Exception as exc:
         status, error = "failed", f"{type(exc).__name__}: {exc}"
         raise
-    except BaseException:                      # Ctrl+C, task cancelled
+    except BaseException:  # Ctrl+C, task cancelled
         status = "cancelled"
         raise
     finally:
@@ -112,7 +114,7 @@ def start_run(
 def span(kind: str, name: str, *, input: Any = None) -> Iterator[ActiveSpan]:
     active = ActiveSpan(new_id())
     run_id = current_run_id()
-    if run_id is None:                         # no active run: do nothing
+    if run_id is None:  # no active run: do nothing
         yield active
         return
     safe_call(repo.start_span, active.id, run_id, current_span_id(), kind, name, input)
@@ -130,7 +132,14 @@ def span(kind: str, name: str, *, input: Any = None) -> Iterator[ActiveSpan]:
     finally:
         duration = (time.perf_counter() - started) * 1000
         safe_call(
-            repo.finish_span, active.id, status, active._output, error, duration,
-            active._tokens_in, active._tokens_out, active._model,
+            repo.finish_span,
+            active.id,
+            status,
+            active._output,
+            error,
+            duration,
+            active._tokens_in,
+            active._tokens_out,
+            active._model,
         )
         _span_id_var.reset(token)

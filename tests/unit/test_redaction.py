@@ -6,7 +6,8 @@ pytestmark = pytest.mark.unit
 
 
 def test_sensitive_keys_are_masked_recursively():
-    out = sanitize({"user": "a", "password": "p", "nested": {"Authorization": "Bearer abc", "ok": 1}})
+    data = {"user": "a", "password": "p", "nested": {"Authorization": "Bearer abc", "ok": 1}}
+    out = sanitize(data)
     assert out["user"] == "a"
     assert out["password"] == "***"
     assert out["nested"]["Authorization"] == "***"

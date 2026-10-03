@@ -1,4 +1,5 @@
 """Database tables. Plain SQLAlchemy 2.0 typed models."""
+
 from __future__ import annotations
 
 import uuid
@@ -33,7 +34,7 @@ class RunRecord(Base):
     output: Mapped[Any] = mapped_column(JSON, nullable=True)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     tags: Mapped[Any] = mapped_column(JSON, nullable=True)
-    config: Mapped[Any] = mapped_column(JSON, nullable=True)   # model snapshot: reproducibility
+    config: Mapped[Any] = mapped_column(JSON, nullable=True)  # model snapshot: reproducibility
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     duration_ms: Mapped[float | None] = mapped_column(Float, nullable=True)
@@ -49,7 +50,7 @@ class SpanRecord(Base):
         String(32), ForeignKey("runs.id", ondelete="CASCADE"), index=True
     )
     parent_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
-    kind: Mapped[str] = mapped_column(String(20), index=True)   # llm | tool | retrieval | node
+    kind: Mapped[str] = mapped_column(String(20), index=True)  # llm | tool | retrieval | node
     name: Mapped[str] = mapped_column(String(120))
     status: Mapped[str] = mapped_column(String(20), default="running")
     input: Mapped[Any] = mapped_column(JSON, nullable=True)
@@ -71,7 +72,7 @@ class FeedbackRecord(Base):
     run_id: Mapped[str] = mapped_column(
         String(32), ForeignKey("runs.id", ondelete="CASCADE"), index=True
     )
-    rating: Mapped[str] = mapped_column(String(10))             # accept | reject | correct
+    rating: Mapped[str] = mapped_column(String(10))  # accept | reject | correct
     comment: Mapped[str | None] = mapped_column(Text, nullable=True)
     correction: Mapped[str | None] = mapped_column(Text, nullable=True)
     review_status: Mapped[str] = mapped_column(String(10), default="pending", index=True)

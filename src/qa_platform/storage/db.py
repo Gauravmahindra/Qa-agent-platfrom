@@ -1,4 +1,5 @@
 """Engine and session handling. SQLite for dev, any SQLAlchemy URL for prod."""
+
 from __future__ import annotations
 
 from collections.abc import Iterator
@@ -17,8 +18,8 @@ from qa_platform.storage.models import Base
 
 def _sqlite_pragmas(dbapi_conn: Any, _record: Any) -> None:
     cursor = dbapi_conn.cursor()
-    cursor.execute("PRAGMA journal_mode=WAL")    # readers don't block the writer
-    cursor.execute("PRAGMA foreign_keys=ON")     # SQLite ignores FKs unless asked
+    cursor.execute("PRAGMA journal_mode=WAL")  # readers don't block the writer
+    cursor.execute("PRAGMA foreign_keys=ON")  # SQLite ignores FKs unless asked
     cursor.close()
 
 

@@ -4,6 +4,7 @@ Attached to every chat model in the gateway. With LangGraph (Phase 6) the same
 handler also sees tool and retriever calls when passed through the run config.
 Spans are only written while a run is active (start_run).
 """
+
 from __future__ import annotations
 
 import time
@@ -19,7 +20,7 @@ from qa_platform.storage import repository as repo
 
 
 class TraceHandler(BaseCallbackHandler):
-    raise_error = False        # a tracing bug must never crash the model call
+    raise_error = False  # a tracing bug must never crash the model call
 
     def __init__(self) -> None:
         self._open: dict[str, float] = {}
@@ -30,14 +31,19 @@ class TraceHandler(BaseCallbackHandler):
     ) -> None:
         qa_run = current_run_id()
         sid = str(run_id)
-        if qa_run is None or sid in self._open:      # no active run, or duplicate callback
+        if qa_run is None or sid in self._open:  # no active run, or duplicate callback
             return
         self._open[sid] = time.perf_counter()
         safe_call(repo.start_span, sid, qa_run, current_span_id(), kind, name, payload, model)
 
     def _finish(
-        self, run_id: UUID, status: str, output: Any = None, error: str | None = None,
-        tokens_in: int | None = None, tokens_out: int | None = None,
+        self,
+        run_id: UUID,
+        status: str,
+        output: Any = None,
+        error: str | None = None,
+        tokens_in: int | None = None,
+        tokens_out: int | None = None,
     ) -> None:
         started = self._open.pop(str(run_id), None)
         if started is None:
@@ -49,16 +55,26 @@ class TraceHandler(BaseCallbackHandler):
 
     # ---- LLM --------------------------------------------------------------
     def on_chat_model_start(
-        self, serialized: dict[str, Any] | None, messages: list[list[Any]], *, run_id: UUID,
-        metadata: dict[str, Any] | None = None, **kwargs: Any,
+        self,
+        serialized: dict[str, Any] | None,
+        messages: list[list[Any]],
+        *,
+        run_id: UUID,
+        metadata: dict[str, Any] | None = None,
+        **kwargs: Any,
     ) -> None:
         model = (metadata or {}).get("ls_model_name") or (serialized or {}).get("name")
         payload = {"messages": [{"role": m.type, "content": m.content} for m in messages[0]]}
         self._begin(run_id, "llm", model or "chat_model", payload, model)
 
     def on_llm_start(
-        self, serialized: dict[str, Any] | None, prompts: list[str], *, run_id: UUID,
-        metadata: dict[str, Any] | None = None, **kwargs: Any,
+        self,
+        serialized: dict[str, Any] | None,
+        prompts: list[str],
+        *,
+        run_id: UUID,
+        metadata: dict[str, Any] | None = None,
+        **kwargs: Any,
     ) -> None:
         model = (metadata or {}).get("ls_model_name") or (serialized or {}).get("name")
         self._begin(run_id, "llm", model or "llm", {"prompts": prompts}, model)
@@ -99,12 +115,12 @@ class TraceHandler(BaseCallbackHandler):
     def on_retriever_start(
         self, serialized: dict[str, Any] | None, query: str, *, run_id: UUID, **kwargs: Any
     ) -> None:
-        self._begin(run_id, "retrieval", (serialized or {}).get("name") or "retriever", {"query": query})
+        name = (serialized or {}).get("name") or "retriever"
+        self._begin(run_id, "retrieval", name, {"query": query})
 
     def on_retriever_end(self, documents: list[Any], *, run_id: UUID, **kwargs: Any) -> None:
         docs = [
-            {"source": d.metadata.get("source"), "preview": d.page_content[:200]}
-            for d in documents
+            {"source": d.metadata.get("source"), "preview": d.page_content[:200]} for d in documents
         ]
         self._finish(run_id, "succeeded", {"documents": docs})
 

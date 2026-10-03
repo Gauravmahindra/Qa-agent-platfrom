@@ -1,4 +1,5 @@
 """Typed, validated configuration. Every variable is prefixed QAP_."""
+
 from __future__ import annotations
 
 from functools import lru_cache
@@ -10,9 +11,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(
-        env_prefix="QAP_", env_file=".env", extra="ignore"
-    )
+    model_config = SettingsConfigDict(env_prefix="QAP_", env_file=".env", extra="ignore")
 
     env: Literal["dev", "ci", "prod"] = "dev"
     log_level: str = "INFO"

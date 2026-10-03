@@ -1,4 +1,5 @@
 """qa-platform CLI:  doctor | init-db | demo | runs | trace <run_id>"""
+
 from __future__ import annotations
 
 import argparse
@@ -36,9 +37,11 @@ def _check_ollama(models: list[str]) -> list[str]:
 
 def doctor() -> int:
     s = get_settings()
-    print(f"env={s.env}  llm={s.llm_provider}/{s.llm_model}  "
-          f"judge={s.judge_provider or s.llm_provider}/{s.judge_model or s.llm_model}  "
-          f"embeddings={s.embedding_provider}/{s.embedding_model}")
+    print(
+        f"env={s.env}  llm={s.llm_provider}/{s.llm_model}  "
+        f"judge={s.judge_provider or s.llm_provider}/{s.judge_model or s.llm_model}  "
+        f"embeddings={s.embedding_provider}/{s.embedding_model}"
+    )
 
     problems: list[str] = []
     try:
@@ -72,8 +75,10 @@ def print_trace(run_id_prefix: str) -> int:
         print(f"No run found starting with '{run_id_prefix}'")
         return 1
     spans = repo.get_spans(run.id)
-    print(f"run {run.id[:8]}  {run.kind}  {run.status}  {run.duration_ms or 0:.0f}ms"
-          f"  config={run.config}")
+    print(
+        f"run {run.id[:8]}  {run.kind}  {run.status}  {run.duration_ms or 0:.0f}ms"
+        f"  config={run.config}"
+    )
     if run.error:
         print(f"  error: {run.error}")
 
@@ -87,8 +92,10 @@ def print_trace(run_id_prefix: str) -> int:
         for s in sorted(children.get(parent, []), key=lambda x: x.started_at):
             tokens = f" tokens={s.tokens_in}->{s.tokens_out}" if s.tokens_in is not None else ""
             err = f"  ERROR: {s.error}" if s.error else ""
-            print(f"{'  ' * (depth + 1)}- [{s.kind}] {s.name} {s.status} "
-                  f"{s.duration_ms or 0:.0f}ms{tokens}{err}")
+            print(
+                f"{'  ' * (depth + 1)}- [{s.kind}] {s.name} {s.status} "
+                f"{s.duration_ms or 0:.0f}ms{tokens}{err}"
+            )
             walk(s.id, depth + 1)
 
     walk(None, 0)
@@ -98,8 +105,9 @@ def print_trace(run_id_prefix: str) -> int:
 def demo() -> int:
     """One traced run: a fake tool call (with a secret to prove redaction) plus a real LLM call."""
     init_db()
+    fake_input = {"query": "http codes", "api_key": "sk-supersecretvalue1234567890"}
     with start_run("demo", input={"question": "status code for not found?"}, tags=["demo"]) as run:
-        with span("tool", "fake_lookup", input={"query": "http codes", "api_key": "sk-supersecretvalue1234567890"}) as sp:
+        with span("tool", "fake_lookup", input=fake_input) as sp:
             sp.set_output({"hits": 3})
         answer = get_chat_model().invoke(
             "Which HTTP status code means 'not found'? Answer in one sentence."
@@ -111,8 +119,10 @@ def demo() -> int:
 
 def list_runs(limit: int) -> int:
     for r in repo.list_runs(limit):
-        print(f"{r.id[:8]}  {r.kind:<12} {r.status:<10} {r.duration_ms or 0:>8.0f}ms  "
-              f"{r.started_at:%Y-%m-%d %H:%M:%S}")
+        print(
+            f"{r.id[:8]}  {r.kind:<12} {r.status:<10} {r.duration_ms or 0:>8.0f}ms  "
+            f"{r.started_at:%Y-%m-%d %H:%M:%S}"
+        )
     return 0
 
 

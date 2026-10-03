@@ -1,4 +1,5 @@
 """Makes any object safe to store: JSON-compatible, secrets masked, size-limited."""
+
 from __future__ import annotations
 
 import re
@@ -6,8 +7,15 @@ from collections.abc import Mapping
 from typing import Any
 
 SENSITIVE_KEYS = (
-    "password", "passwd", "secret", "token", "api_key", "apikey",
-    "authorization", "cookie", "credential",
+    "password",
+    "passwd",
+    "secret",
+    "token",
+    "api_key",
+    "apikey",
+    "authorization",
+    "cookie",
+    "credential",
 )
 _PATTERNS = [
     (re.compile(r"(?i)bearer\s+[a-z0-9._\-]+"), "Bearer ***"),
@@ -45,7 +53,7 @@ def sanitize(obj: Any, max_chars: int = 4000, _depth: int = 0) -> Any:
         }
     if isinstance(obj, list | tuple | set | frozenset):
         return [sanitize(v, max_chars, _depth + 1) for v in list(obj)[:MAX_ITEMS]]
-    if hasattr(obj, "model_dump"):                      # pydantic models
+    if hasattr(obj, "model_dump"):  # pydantic models
         return sanitize(obj.model_dump(), max_chars, _depth + 1)
     if hasattr(obj, "content") and hasattr(obj, "type"):  # LangChain messages
         return {"type": obj.type, "content": sanitize(obj.content, max_chars, _depth + 1)}

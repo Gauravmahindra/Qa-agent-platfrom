@@ -23,29 +23,24 @@ def test_successful_run_is_recorded(db):
 
 
 def test_failed_run_records_error_and_reraises(db):
-    with pytest.raises(ValueError, match="boom"):
-        with start_run("demo") as run:
-            raise ValueError("boom")
+    with pytest.raises(ValueError, match="boom"), start_run("demo") as run:
+        raise ValueError("boom")
     rec = repo.find_run(run.id)
     assert rec.status == "failed"
     assert "ValueError: boom" in rec.error
 
 
 def test_nested_spans_link_to_their_parent(db):
-    with start_run("demo") as run:
-        with span("node", "outer"):
-            with span("tool", "inner"):
-                pass
+    with start_run("demo") as run, span("node", "outer"), span("tool", "inner"):
+        pass
     by_name = {s.name: s for s in repo.get_spans(run.id)}
     assert by_name["outer"].parent_id is None
     assert by_name["inner"].parent_id == by_name["outer"].id
 
 
 def test_failed_span_is_marked_failed(db):
-    with pytest.raises(RuntimeError):
-        with start_run("demo") as run:
-            with span("tool", "flaky"):
-                raise RuntimeError("tool crashed")
+    with pytest.raises(RuntimeError), start_run("demo") as run, span("tool", "flaky"):
+        raise RuntimeError("tool crashed")
     spans = repo.get_spans(run.id)
     assert spans[0].status == "failed"
     assert "tool crashed" in spans[0].error
@@ -65,14 +60,14 @@ def test_storage_failure_never_breaks_the_app(db, monkeypatch):
     with start_run("demo"):
         result = 42
     assert result == 42
-
-
+    
 def test_secrets_are_redacted_before_storage(db):
-    with start_run("demo", input={"password": "hunter2"}) as run:
-        with span("tool", "t", input={"api_key": "abc"}):
-            pass
+    with start_run("demo", input={"password": "hunter2"}) as run, span(
+        "tool", "t", input={"api_key": "abc"}
+    ):
+        pass
     assert repo.find_run(run.id).input == {"password": "***"}
-    assert repo.get_spans(run.id)[0].input == {"api_key": "***"}
+    assert repo.get_spans(run.id)[0].input == {"api_key": "***"}    
 
 
 def test_model_calls_are_traced_automatically(db):
@@ -95,8 +90,10 @@ def test_handler_records_tokens_model_and_tool_calls(db):
     )
     with start_run("demo") as run:
         handler.on_chat_model_start(
-            {"name": "X"}, [[HumanMessage(content="run smoke")]],
-            run_id=rid, metadata={"ls_model_name": "m1"},
+            {"name": "X"},
+            [[HumanMessage(content="run smoke")]],
+            run_id=rid,
+            metadata={"ls_model_name": "m1"},
         )
         handler.on_llm_end(LLMResult(generations=[[ChatGeneration(message=message)]]), run_id=rid)
     span_rec = repo.get_spans(run.id)[0]
@@ -126,10 +123,15 @@ def test_feedback_needs_approval_before_use(db):
 
 def test_eval_results_roundtrip_and_summary(db):
     eid = repo.create_eval_run("rag", "golden_v1", "1", "abc123", {"k": 4})
-    repo.add_eval_results(eid, [
-        {"case_id": "c1", "metric": "faithfulness", "score": 0.9, "threshold": 0.7, "passed": True},
-        {"case_id": "c2", "metric": "faithfulness", "score": 0.5, "threshold": 0.7, "passed": False},
-    ])
+    repo.add_eval_results(
+        eid,
+        [
+            {"case_id": "c1", "metric": "faithfulness", "score": 0.9,
+             "threshold": 0.7, "passed": True},
+            {"case_id": "c2", "metric": "faithfulness", "score": 0.5,
+             "threshold": 0.7, "passed": False},
+        ],
+    )
     repo.finish_eval_run(eid, "completed")
     summary = repo.eval_summary(eid)["faithfulness"]
     assert summary["avg_score"] == pytest.approx(0.7)

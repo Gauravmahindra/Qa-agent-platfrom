@@ -1,4 +1,5 @@
 """Structured logging: readable in dev, JSON in CI/prod (searchable and parsable)."""
+
 from __future__ import annotations
 
 import logging
@@ -12,13 +13,11 @@ def configure_logging() -> None:
     s = get_settings()
     level = getattr(logging, s.log_level.upper(), logging.INFO)
     renderer = (
-        structlog.dev.ConsoleRenderer()
-        if s.env == "dev"
-        else structlog.processors.JSONRenderer()
+        structlog.dev.ConsoleRenderer() if s.env == "dev" else structlog.processors.JSONRenderer()
     )
     structlog.configure(
         processors=[
-            structlog.contextvars.merge_contextvars,   # run_id / trace_id attach here later
+            structlog.contextvars.merge_contextvars,  # run_id / trace_id attach here later
             structlog.processors.add_log_level,
             structlog.processors.TimeStamper(fmt="iso"),
             renderer,
