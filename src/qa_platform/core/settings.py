@@ -35,6 +35,8 @@ class Settings(BaseSettings):
     qdrant_url: str = "http://localhost:6333"
     database_url: str = "sqlite:///.data/qap.db"
     target_repo: Path | None = None
+    tracing_enabled: bool = True
+    trace_max_chars: int = 4000
 
 
 @lru_cache(maxsize=1)

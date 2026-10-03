@@ -15,6 +15,8 @@ from langchain_core.language_models.chat_models import BaseChatModel
 from qa_platform.core.errors import ConfigurationError
 from qa_platform.core.settings import get_settings
 
+from qa_platform.observability.langchain_handler import get_trace_handler
+
 Role = Literal["app", "judge"]
 
 
@@ -106,6 +108,11 @@ def _chat_spec(role: Role) -> ChatSpec:
         )
     return ChatSpec(s.llm_provider, s.llm_model, s.llm_temperature, s.llm_timeout_s)
 
+def _with_tracing(model: BaseChatModel) -> BaseChatModel:
+    if get_settings().tracing_enabled and isinstance(model, BaseChatModel):
+        existing = model.callbacks if isinstance(model.callbacks, list) else []
+        model.callbacks = [*existing, get_trace_handler()]
+    return model
 
 def get_chat_model(role: Role = "app") -> BaseChatModel:
     spec = _chat_spec(role)
@@ -114,7 +121,7 @@ def get_chat_model(role: Role = "app") -> BaseChatModel:
         raise ConfigurationError(
             f"Unknown LLM provider '{spec.provider}'. Registered: {sorted(_CHAT)}."
         )
-    return builder(spec)
+    return _with_tracing(builder(spec))
 
 
 def get_embeddings() -> Embeddings:

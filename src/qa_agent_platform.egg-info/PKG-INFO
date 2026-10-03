@@ -9,8 +9,11 @@ Requires-Dist: structlog>=24.1
 Requires-Dist: httpx>=0.27
 Requires-Dist: langchain-core>=0.3
 Requires-Dist: langchain-ollama>=0.3
+Requires-Dist: sqlalchemy>=2.0
 Provides-Extra: openai-compatible
 Requires-Dist: langchain-openai>=0.2; extra == "openai-compatible"
+Provides-Extra: postgres
+Requires-Dist: psycopg[binary]>=3.1; extra == "postgres"
 Provides-Extra: dev
 Requires-Dist: pytest>=8; extra == "dev"
 Requires-Dist: pytest-cov>=5; extra == "dev"

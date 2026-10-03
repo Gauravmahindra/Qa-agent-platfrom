@@ -14,3 +14,15 @@ test:
 
 doctor:
 	python -m qa_platform.cli doctor
+
+
+.PHONY: init-db demo runs
+
+init-db:
+	python -m qa_platform.cli init-db
+
+demo:
+	python -m qa_platform.cli demo
+
+runs:
+	python -m qa_platform.cli runs
