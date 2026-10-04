@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import shutil
+import tempfile
 import time
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
@@ -15,8 +16,13 @@ from qa_platform.core.errors import ExecutionError
 from qa_platform.core.logging import get_logger
 from qa_platform.execution.models import RunResult, RunSpec
 from qa_platform.execution.process import run_process, tail
-from qa_platform.execution.results import derive_status, parse_junit
-from qa_platform.execution.spec import build_command, build_env, validate_spec
+from qa_platform.execution.results import derive_status, error_excerpt, parse_junit
+from qa_platform.execution.spec import (
+    build_collect_command,
+    build_command,
+    build_env,
+    validate_spec,
+)
 from qa_platform.execution.workspace import WorkspaceManager
 from qa_platform.observability.tracer import current_run_id, span, start_run
 from qa_platform.storage.models import new_id
@@ -24,6 +30,7 @@ from qa_platform.storage.models import new_id
 log = get_logger(__name__)
 DIRTY_NOTE = "Repo has uncommitted changes. The sandbox runs committed code only."
 ARTIFACT_DIRS = ("reports", "logs")
+_NODEID_LINE = re.compile(r"^tests/[^\s]*\.py::.+$")
 
 
 @contextmanager
@@ -144,3 +151,21 @@ class ExecutionService:
             shutil.copytree(src, dest / name, symlinks=True)  # links stay links
             copied = True
         return str(dest) if copied else None
+
+    def list_tests(self, spec: RunSpec) -> list[str]:
+        """Collects test ids in a clean checkout, without running anything."""
+        validate_spec(spec, self._available_envs(), self.max_workers)
+        command = build_collect_command(spec, self.python)
+        env = build_env(self.repo, self.python, self.passthrough)
+        with tempfile.TemporaryDirectory() as tmp:
+            out, err = Path(tmp) / "out.log", Path(tmp) / "err.log"
+            with self.workspaces.temporary(spec.ref or self.default_ref) as ws:
+                code, timed_out = run_process(command, ws.path, env, 120, out, err)
+            text = out.read_text(encoding="utf-8", errors="replace")
+            stderr = tail(err, 800)
+        if timed_out:
+            raise ExecutionError("Collecting tests timed out after 120s")
+        if code not in (0, 5):  # 5 = nothing matched: a valid, empty answer
+            raise ExecutionError(f"Collecting tests failed: {error_excerpt(text) or stderr}")
+        ids = [ln.strip() for ln in text.splitlines() if _NODEID_LINE.match(ln.strip())]
+        return list(dict.fromkeys(ids))  # de-duplicate, keep order

@@ -41,3 +41,12 @@ serve:
 run-smoke:
 	python -m qa_platform.cli run-tests --target ui --suite smoke
 
+
+.PHONY: tools mcp-demo
+tools:
+	python -m qa_platform.cli tools
+
+mcp-demo:
+	python -m qa_platform.mcp_server.demo_client
+
+

@@ -61,6 +61,11 @@ class Settings(BaseSettings):
     keep_workspaces: bool = False  # keep worktrees for debugging
     artifact_max_mb: int = 200
 
+    mcp_tools: str = ""  # comma-separated allowlist; empty = all tools
+    mcp_read_only: bool = False  # expose only read-risk tools
+    mcp_max_concurrent_runs: int = 2  # cap on simultaneous execute-risk calls
+    tool_output_max_chars: int = 8000
+
     @field_validator("target_repo", "target_python", mode="before")
     @classmethod
     def _blank_is_none(cls, value: object) -> object:

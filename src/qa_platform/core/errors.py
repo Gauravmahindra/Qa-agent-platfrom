@@ -11,3 +11,7 @@ class ConfigurationError(QAPlatformError):
 
 class ExecutionError(QAPlatformError):
     """A test run could not be set up or executed as requested."""
+
+
+class InvalidRunRequestError(ExecutionError):
+    """The run request violated an allowlist. The caller can fix it and retry."""

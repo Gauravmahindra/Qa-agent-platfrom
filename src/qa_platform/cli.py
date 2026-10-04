@@ -23,6 +23,7 @@ from qa_platform.knowledge.models import RetrievedChunk
 from qa_platform.observability.tracer import span, start_run
 from qa_platform.storage import repository as repo
 from qa_platform.storage.db import init_db
+from qa_platform.tools.factory import get_registry
 
 
 def _model_installed(wanted: str, installed: list[str]) -> bool:
@@ -242,6 +243,26 @@ def cmd_results(run_id: str) -> int:
     return 0
 
 
+def cmd_tools() -> int:
+    for spec in get_registry().specs():
+        summary = spec.description.strip().split("\n")[0]
+        print(f"{spec.name:<18} [{spec.risk.value}]  {summary}")
+    return 0
+
+
+def cmd_call_tool(name: str, raw_args: str) -> int:
+    """Calls a tool exactly as an agent or MCP client would. For debugging."""
+    try:
+        arguments = json.loads(raw_args)
+    except ValueError as exc:
+        print(f"--args must be valid JSON: {exc}", file=sys.stderr)
+        return 2
+    result = get_registry().call(name, arguments)
+    text = result.to_json(get_settings().tool_output_max_chars)
+    print(json.dumps(json.loads(text), indent=2, ensure_ascii=False))
+    return 0 if result.ok else 1
+
+
 def main() -> int:
     configure_logging()
     parser = argparse.ArgumentParser(prog="qa-platform")
@@ -279,6 +300,11 @@ def main() -> int:
     res = sub.add_parser("results")
     res.add_argument("run_id")
 
+    sub.add_parser("tools", help="list the tools exposed to agents and MCP clients")
+    ct = sub.add_parser("call-tool", help="call one tool directly (debugging)")
+    ct.add_argument("name")
+    ct.add_argument("--args", default="{}", help="JSON object with the tool arguments")
+
     args = parser.parse_args()
 
     try:
@@ -308,6 +334,11 @@ def main() -> int:
             return cmd_run_tests(args)
         if args.command == "results":
             return cmd_results(args.run_id)
+
+        if args.command == "tools":
+            return cmd_tools()
+        if args.command == "call-tool":
+            return cmd_call_tool(args.name, args.args)
 
     except QAPlatformError as exc:
         print(f"Configuration error: {exc}", file=sys.stderr)

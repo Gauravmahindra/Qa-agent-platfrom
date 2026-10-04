@@ -17,6 +17,7 @@ Requires-Dist: fastapi>=0.110
 Requires-Dist: uvicorn>=0.29
 Requires-Dist: python-dotenv>=1.0
 Requires-Dist: defusedxml>=0.7
+Requires-Dist: mcp<2,>=1.10
 Provides-Extra: openai-compatible
 Requires-Dist: langchain-openai>=0.2; extra == "openai-compatible"
 Provides-Extra: postgres

@@ -89,3 +89,14 @@ def test_run_is_traced_and_result_is_retrievable(exec_service):
     assert exec_service.get_result(result.run_id)["total"] == 3
     with pytest.raises(ExecutionError):
         exec_service.get_result("../../etc/passwd")
+
+
+def test_list_tests_returns_selected_node_ids(exec_service):
+    ids = exec_service.list_tests(RunSpec(target="ui", suite="smoke"))
+    assert len(ids) == 3
+    assert "tests/ui/test_login.py::test_valid_login" in ids
+    assert not any(exec_service.workspaces.root.iterdir())  # sandbox removed
+
+
+def test_list_tests_empty_selection_is_an_empty_list(exec_service):
+    assert exec_service.list_tests(RunSpec(target="api", suite="login")) == []

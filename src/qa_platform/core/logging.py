@@ -1,8 +1,12 @@
-"""Structured logging: readable in dev, JSON in CI/prod (searchable and parsable)."""
+"""Structured logging: readable in dev, JSON in CI/prod.
+
+Always writes to STDERR: stdout is the protocol channel of the MCP stdio server.
+"""
 
 from __future__ import annotations
 
 import logging
+import sys
 
 import structlog
 
@@ -17,12 +21,13 @@ def configure_logging() -> None:
     )
     structlog.configure(
         processors=[
-            structlog.contextvars.merge_contextvars,  # run_id / trace_id attach here later
+            structlog.contextvars.merge_contextvars,
             structlog.processors.add_log_level,
             structlog.processors.TimeStamper(fmt="iso"),
             renderer,
         ],
         wrapper_class=structlog.make_filtering_bound_logger(level),
+        logger_factory=structlog.PrintLoggerFactory(file=sys.stderr),
     )
 
 

@@ -116,3 +116,23 @@ def build_env(
     env["PYTHONUNBUFFERED"] = "1"
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     return env
+
+
+def build_collect_command(spec: RunSpec, python: Path) -> list[str]:
+    cmd = [
+        str(python),
+        "-m",
+        "pytest",
+        "--collect-only",
+        "-q",
+        "-p",
+        "no:cacheprovider",
+        "--color=no",
+    ]
+    if spec.suite != "all":
+        cmd += ["-m", spec.suite]
+    if spec.env:
+        cmd += ["--env", spec.env]
+    if spec.keyword:
+        cmd += ["-k", spec.keyword]
+    return cmd + TARGET_PATHS[spec.target]

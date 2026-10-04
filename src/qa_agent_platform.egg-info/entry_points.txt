@@ -1,2 +1,3 @@
 [console_scripts]
 qa-platform = qa_platform.cli:main
+qa-platform-mcp = qa_platform.mcp_server.server:main

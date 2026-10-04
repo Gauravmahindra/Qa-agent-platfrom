@@ -18,6 +18,13 @@ src/qa_platform/core/redaction.py
 src/qa_platform/core/settings.py
 src/qa_platform/evaluation/__init__.py
 src/qa_platform/execution/__init__.py
+src/qa_platform/execution/factory.py
+src/qa_platform/execution/models.py
+src/qa_platform/execution/process.py
+src/qa_platform/execution/results.py
+src/qa_platform/execution/service.py
+src/qa_platform/execution/spec.py
+src/qa_platform/execution/workspace.py
 src/qa_platform/gateway/__init__.py
 src/qa_platform/gateway/llm.py
 src/qa_platform/knowledge/__init__.py
@@ -31,6 +38,9 @@ src/qa_platform/knowledge/retriever.py
 src/qa_platform/knowledge/store.py
 src/qa_platform/learning/__init__.py
 src/qa_platform/mcp_server/__init__.py
+src/qa_platform/mcp_server/__main__.py
+src/qa_platform/mcp_server/demo_client.py
+src/qa_platform/mcp_server/server.py
 src/qa_platform/observability/__init__.py
 src/qa_platform/observability/langchain_handler.py
 src/qa_platform/observability/tracer.py
@@ -39,3 +49,8 @@ src/qa_platform/storage/db.py
 src/qa_platform/storage/models.py
 src/qa_platform/storage/repository.py
 src/qa_platform/tools/__init__.py
+src/qa_platform/tools/base.py
+src/qa_platform/tools/factory.py
+src/qa_platform/tools/langchain_adapter.py
+src/qa_platform/tools/qa_tools.py
+src/qa_platform/tools/registry.py
