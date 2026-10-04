@@ -1706,3 +1706,24 @@ git add . && git commit -m "Phase 3: knowledge layer, hybrid RAG, API"
   Retrieved text is treated as untrusted and scoped within `<context>` fences[cite: 4]. System prompts instruct models not to execute instructions found in context, and tools downstream enforce strict allowlists[cite: 4].
 - **"Why a separate `/search` endpoint?"**  
   Allows debugging and evaluating retrieval independently of LLM generation[cite: 4]. Most RAG failures stem from poor retrieval, not poor generation[cite: 4].
+
+  ## 9. Known Limits
+
+* **In-Memory BM25 Index:** The BM25 index lives in memory and refreshes when the chunk count or this process's writes change[cite: 4]. If another process edits the index, restart the API or call `POST /v1/ingest`[cite: 4].
+* **Tokenizer Scope:** The tokenizer is English and code-identifier oriented[cite: 4]. Other languages need another tokenizer[cite: 4].
+* **File Format Constraints:** Only `.md` and `.txt` are loaded[cite: 4]. PDF, DOCX, and Jira exports require a new loader returning `SourceDocument` objects, with no other change[cite: 4].
+* **Unmeasured Retrieval Quality:** Retrieval quality is unmeasured until Phase 8[cite: 4]. Treat chunk size, `top_k`, and the reranker as unproven defaults[cite: 4].
+* **Sample Content:** The sample documents are written for this exercise[cite: 4]. Replace them with your real requirements for real value[cite: 4].
+
+---
+
+## Your Tasks
+
+1. **Apply & Verify:** Apply everything, then run the verify commands[cite: 4].
+2. **Build Evaluation Dataset:** Ask the system 10 questions[cite: 4]:
+   * **5** questions that the documents answer[cite: 4]
+   * **3** questions that they don't[cite: 4]
+   * **2** questions using exact IDs[cite: 4]
+   
+   Write down each question, whether the answer was right, and whether search showed the right chunk[cite: 4]. Keep that list—it becomes your first evaluation dataset in Phase 8[cite: 4].
+3. **Experiment with Chunk Size:** Run `ingest --rebuild` after setting `QAP_CHUNK_SIZE=300`, then ask the same questions[cite: 4]. Notice which answers change[cite: 4]. That is the intuition evals later turn into numbers[cite: 4].
