@@ -66,6 +66,16 @@ class Settings(BaseSettings):
     mcp_max_concurrent_runs: int = 2  # cap on simultaneous execute-risk calls
     tool_output_max_chars: int = 8000
 
+    llm_num_ctx: int = 8192  # Ollama context window (its default is small)
+    agent_max_steps: int = 8  # model calls per task
+    agent_max_tool_calls: int = 12
+    agent_max_repeat: int = 2  # the same call may run this many times
+    agent_tool_output_chars: int = 4000
+    agent_tools: str = ""  # comma-separated allowlist; empty = all
+    agent_approval_risks: str = "write"  # risks that need a human: read,execute,write
+    agent_checkpoint: str = "sqlite"  # sqlite | memory
+    agent_checkpoint_path: Path = Path(".data/agent_checkpoints.db")
+
     @field_validator("target_repo", "target_python", mode="before")
     @classmethod
     def _blank_is_none(cls, value: object) -> object:

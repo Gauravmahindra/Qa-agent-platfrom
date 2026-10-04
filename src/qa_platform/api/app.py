@@ -4,12 +4,15 @@ import secrets
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import asdict
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Request
+from fastapi import Path as PathParam
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
+from qa_platform.agent.factory import get_agent_service
+from qa_platform.agent.service import AgentService
 from qa_platform.core.errors import ConfigurationError, QAPlatformError
 from qa_platform.core.logging import configure_logging, get_logger
 from qa_platform.core.settings import get_settings
@@ -34,6 +37,16 @@ app = FastAPI(title="QA Agent Platform", version="0.3.0", lifespan=lifespan)
 
 
 # ---------------------------------------------------------------- dependencies
+
+
+def agent_dep() -> AgentService:
+    return get_agent_service()
+
+
+AgentDep = Annotated[AgentService, Depends(agent_dep)]
+THREAD_ID = r"^[A-Za-z0-9_-]{1,64}$"
+
+
 def rag_service() -> RagService:
     return get_rag_service()
 
@@ -104,6 +117,27 @@ class FeedbackRequest(BaseModel):
     correction: str | None = Field(default=None, max_length=4000)
 
 
+class AgentRunRequest(BaseModel):
+    task: str = Field(min_length=3, max_length=4000)
+    thread_id: str | None = Field(default=None, pattern=THREAD_ID)
+
+
+class AgentDecisionRequest(BaseModel):
+    approve: bool
+    reason: str | None = Field(default=None, max_length=500)
+
+
+class AgentResultOut(BaseModel):
+    run_id: str
+    thread_id: str
+    status: str
+    answer: str
+    steps: int
+    stop_reason: str | None
+    tool_calls: list[dict[str, Any]]
+    pending_approval: dict[str, Any] | None
+
+
 # ---------------------------------------------------------------------- routes
 @app.get("/health")
 def health() -> dict[str, str]:
@@ -161,6 +195,20 @@ def feedback(body: FeedbackRequest) -> dict[str, str]:
         raise HTTPException(status_code=404, detail="Unknown run_id")
     feedback_id = repo.add_feedback(body.run_id, body.rating, body.comment, body.correction)
     return {"feedback_id": feedback_id, "review_status": "pending"}
+
+
+@v1.post("/agent/run", response_model=AgentResultOut)
+def agent_run(body: AgentRunRequest, agent: AgentDep) -> AgentResultOut:
+    return AgentResultOut(**asdict(agent.run(body.task, body.thread_id)))
+
+
+@v1.post("/agent/{thread_id}/decision", response_model=AgentResultOut)
+def agent_decision(
+    thread_id: Annotated[str, PathParam(pattern=THREAD_ID)],
+    body: AgentDecisionRequest,
+    agent: AgentDep,
+) -> AgentResultOut:
+    return AgentResultOut(**asdict(agent.resume(thread_id, body.approve, body.reason)))
 
 
 app.include_router(v1)

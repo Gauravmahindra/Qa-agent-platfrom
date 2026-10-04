@@ -10,6 +10,9 @@ import time
 
 import httpx
 
+from qa_platform.agent.factory import get_agent_service
+from qa_platform.agent.service import AgentResult
+from qa_platform.agent.workflows import run_and_report
 from qa_platform.core.errors import QAPlatformError
 from qa_platform.core.logging import configure_logging
 from qa_platform.core.settings import get_settings
@@ -263,6 +266,49 @@ def cmd_call_tool(name: str, raw_args: str) -> int:
     return 0 if result.ok else 1
 
 
+def _print_agent_result(result: AgentResult) -> None:
+    for call in result.tool_calls:
+        mark = "ok " if call["ok"] else f"ERR({call['error_code']})"
+        print(f"  tool {call['tool']:<16} {mark}  {json.dumps(call['args'])[:100]}")
+    print(f"\n{result.answer}\n")
+    print(f"status={result.status} steps={result.steps} stop_reason={result.stop_reason}")
+    print(
+        f"thread={result.thread_id}  inspect: python -m qa_platform.cli trace {result.run_id[:8]}"
+    )
+
+
+def _ask_human(pending: dict, auto_yes: bool) -> tuple[bool, str | None]:
+    print("\nApproval needed. The agent wants to run:")
+    for call in pending.get("calls", []):
+        print(f"  {call['tool']}  {json.dumps(call['args'])}")
+    if auto_yes:
+        return True, "auto-approved with --yes"
+    try:
+        answer = input("Approve? [y/N] ").strip().lower()
+    except EOFError:
+        answer = ""
+    return answer in ("y", "yes"), None if answer in ("y", "yes") else "rejected in terminal"
+
+
+def cmd_agent(task: str, thread_id: str | None, auto_yes: bool) -> int:
+    service = get_agent_service()
+    result = service.run(task, thread_id)
+    while result.status == "awaiting_approval" and result.pending_approval:
+        approve, reason = _ask_human(result.pending_approval, auto_yes)
+        result = service.resume(result.thread_id, approve, reason)
+    _print_agent_result(result)
+    return 0 if result.status == "completed" else 1
+
+
+def cmd_report(args: argparse.Namespace) -> int:
+    run_args = {
+        k: v for k, v in {"target": args.target, "suite": args.suite, "env": args.env}.items() if v
+    }
+    result = run_and_report(get_registry(), get_chat_model(), run_args)
+    print(f"{result.report}\n\nstatus={result.status}  run={result.run_id[:8]}")
+    return 0 if result.status == "passed" else 1
+
+
 def main() -> int:
     configure_logging()
     parser = argparse.ArgumentParser(prog="qa-platform")
@@ -305,6 +351,15 @@ def main() -> int:
     ct.add_argument("name")
     ct.add_argument("--args", default="{}", help="JSON object with the tool arguments")
 
+    ag = sub.add_parser("agent", help="give the agent a task")
+    ag.add_argument("text")
+    ag.add_argument("--thread", default=None, help="continue an earlier conversation")
+    ag.add_argument("--yes", action="store_true", help="auto-approve (testing only)")
+    rp = sub.add_parser("report", help="workflow: run a suite and write a report")
+    rp.add_argument("--target", choices=["ui", "api", "all"], default="ui")
+    rp.add_argument("--suite", choices=SUITES, default="smoke")
+    rp.add_argument("--env", default=None)
+
     args = parser.parse_args()
 
     try:
@@ -339,6 +394,11 @@ def main() -> int:
             return cmd_tools()
         if args.command == "call-tool":
             return cmd_call_tool(args.name, args.args)
+
+        if args.command == "agent":
+            return cmd_agent(args.text, args.thread, args.yes)
+        if args.command == "report":
+            return cmd_report(args)
 
     except QAPlatformError as exc:
         print(f"Configuration error: {exc}", file=sys.stderr)

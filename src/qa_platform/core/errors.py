@@ -15,3 +15,7 @@ class ExecutionError(QAPlatformError):
 
 class InvalidRunRequestError(ExecutionError):
     """The run request violated an allowlist. The caller can fix it and retry."""
+
+
+class AgentError(QAPlatformError):
+    """The agent could not do what was asked (for example nothing to resume)."""

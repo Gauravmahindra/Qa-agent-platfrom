@@ -66,6 +66,7 @@ def _ollama_chat(spec: ChatSpec) -> BaseChatModel:
         model=spec.model,
         base_url=get_settings().ollama_base_url,
         temperature=spec.temperature,
+        num_ctx=get_settings().llm_num_ctx,
         client_kwargs={"timeout": spec.timeout_s},
     )
 

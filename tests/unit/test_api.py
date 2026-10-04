@@ -1,7 +1,9 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from qa_platform.api.app import app, rag_service, retriever_dep
+from qa_platform.agent.service import AgentResult
+from qa_platform.api.app import agent_dep, app, rag_service, retriever_dep
+from qa_platform.core.errors import AgentError
 from qa_platform.core.settings import get_settings
 from qa_platform.knowledge.models import RetrievedChunk
 from qa_platform.knowledge.rag import Citation, RagAnswer
@@ -70,3 +72,32 @@ def test_feedback_is_stored_as_pending(client):
     assert ok.json()["review_status"] == "pending"
     missing = client.post("/v1/feedback", json={"run_id": "nope", "rating": "accept"})
     assert missing.status_code == 404
+
+
+class FakeAgent:
+    def run(self, task, thread_id=None):
+        return AgentResult(
+            "r1",
+            thread_id or "t1",
+            "awaiting_approval",
+            "wait",
+            1,
+            None,
+            [],
+            {"calls": [{"tool": "deploy", "args": {}}]},
+        )
+
+    def resume(self, thread_id, approve, reason=None):
+        if thread_id == "nothing":
+            raise AgentError("nothing waiting")
+        return AgentResult("r2", thread_id, "completed", "done", 2, None, [])
+
+
+def test_agent_run_and_decision_endpoints(client):
+    app.dependency_overrides[agent_dep] = lambda: FakeAgent()
+    paused = client.post("/v1/agent/run", json={"task": "deploy to qa"}).json()
+    assert paused["status"] == "awaiting_approval"
+    done = client.post(f"/v1/agent/{paused['thread_id']}/decision", json={"approve": True})
+    assert done.json()["status"] == "completed"
+    assert client.post("/v1/agent/nothing/decision", json={"approve": True}).status_code == 400
+    assert client.post("/v1/agent/bad id!/decision", json={"approve": True}).status_code == 422
