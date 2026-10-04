@@ -2,6 +2,7 @@ pyproject.toml
 src/qa_agent_platform.egg-info/PKG-INFO
 src/qa_agent_platform.egg-info/SOURCES.txt
 src/qa_agent_platform.egg-info/dependency_links.txt
+src/qa_agent_platform.egg-info/entry_points.txt
 src/qa_agent_platform.egg-info/requires.txt
 src/qa_agent_platform.egg-info/top_level.txt
 src/qa_platform/__init__.py
@@ -11,6 +12,7 @@ src/qa_platform/api/__init__.py
 src/qa_platform/core/__init__.py
 src/qa_platform/core/errors.py
 src/qa_platform/core/logging.py
+src/qa_platform/core/redaction.py
 src/qa_platform/core/settings.py
 src/qa_platform/evaluation/__init__.py
 src/qa_platform/execution/__init__.py
@@ -20,5 +22,10 @@ src/qa_platform/knowledge/__init__.py
 src/qa_platform/learning/__init__.py
 src/qa_platform/mcp_server/__init__.py
 src/qa_platform/observability/__init__.py
+src/qa_platform/observability/langchain_handler.py
+src/qa_platform/observability/tracer.py
 src/qa_platform/storage/__init__.py
+src/qa_platform/storage/db.py
+src/qa_platform/storage/models.py
+src/qa_platform/storage/repository.py
 src/qa_platform/tools/__init__.py

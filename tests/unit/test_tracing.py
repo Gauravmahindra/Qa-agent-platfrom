@@ -60,14 +60,16 @@ def test_storage_failure_never_breaks_the_app(db, monkeypatch):
     with start_run("demo"):
         result = 42
     assert result == 42
-    
+
+
 def test_secrets_are_redacted_before_storage(db):
-    with start_run("demo", input={"password": "hunter2"}) as run, span(
-        "tool", "t", input={"api_key": "abc"}
+    with (
+        start_run("demo", input={"password": "hunter2"}) as run,
+        span("tool", "t", input={"api_key": "abc"}),
     ):
         pass
     assert repo.find_run(run.id).input == {"password": "***"}
-    assert repo.get_spans(run.id)[0].input == {"api_key": "***"}    
+    assert repo.get_spans(run.id)[0].input == {"api_key": "***"}
 
 
 def test_model_calls_are_traced_automatically(db):
@@ -126,10 +128,20 @@ def test_eval_results_roundtrip_and_summary(db):
     repo.add_eval_results(
         eid,
         [
-            {"case_id": "c1", "metric": "faithfulness", "score": 0.9,
-             "threshold": 0.7, "passed": True},
-            {"case_id": "c2", "metric": "faithfulness", "score": 0.5,
-             "threshold": 0.7, "passed": False},
+            {
+                "case_id": "c1",
+                "metric": "faithfulness",
+                "score": 0.9,
+                "threshold": 0.7,
+                "passed": True,
+            },
+            {
+                "case_id": "c2",
+                "metric": "faithfulness",
+                "score": 0.5,
+                "threshold": 0.7,
+                "passed": False,
+            },
         ],
     )
     repo.finish_eval_run(eid, "completed")

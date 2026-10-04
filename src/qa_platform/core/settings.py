@@ -31,7 +31,21 @@ class Settings(BaseSettings):
     openai_compatible_base_url: str = ""
     openai_compatible_api_key: SecretStr = SecretStr("not-needed")
 
-    qdrant_url: str = "http://localhost:6333"
+    # empty qdrant_url = embedded local mode stored in qdrant_path
+    qdrant_url: str = ""
+    qdrant_path: Path = Path(".data/qdrant")
+    qdrant_collection: str = "qa_knowledge"
+
+    knowledge_dir: Path = Path("knowledge_base")
+    chunk_size: int = 800
+    chunk_overlap: int = 120
+    retrieval_top_k: int = 5
+    retrieval_candidates: int = 20
+    rerank_provider: str = "none"  # none | cross_encoder
+    rerank_model: str = "BAAI/bge-reranker-base"
+    rag_max_context_chars: int = 6000
+
+    api_key: SecretStr = SecretStr("")  # empty = no auth (dev only)
     database_url: str = "sqlite:///.data/qap.db"
     target_repo: Path | None = None
     tracing_enabled: bool = True

@@ -26,3 +26,12 @@ demo:
 
 runs:
 	python -m qa_platform.cli runs
+
+
+.PHONY: ingest serve
+
+ingest:
+	python -m qa_platform.cli ingest
+
+serve:
+	python -m qa_platform.cli serve
