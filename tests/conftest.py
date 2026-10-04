@@ -1,6 +1,9 @@
 import math
 import re
+import subprocess
+import sys
 import zlib
+from pathlib import Path
 
 import pytest
 from langchain_core.embeddings import Embeddings
@@ -8,8 +11,95 @@ from langchain_core.messages import AIMessage
 from qdrant_client import QdrantClient
 
 from qa_platform.core.settings import get_settings
+from qa_platform.execution.service import ExecutionService
+from qa_platform.execution.workspace import WorkspaceManager
 from qa_platform.knowledge.store import KnowledgeStore
 from qa_platform.storage.db import init_db, reset_db_caches
+
+FAKE_CONFTEST = """\
+def pytest_addoption(parser):
+    parser.addoption("--env", default=None)
+    parser.addoption("--browser", action="append", default=[])
+    parser.addoption("--shots", default="failure")
+    parser.addoption("--common-cases", default=None)
+"""
+
+FAKE_FILES = {
+    ".gitignore": ".env\nreports/\n",
+    "pytest.ini": "[pytest]\nmarkers =\n    smoke: s\n    regression: r\n"
+    "    login: l\n    api: a\n",
+    "conftest.py": FAKE_CONFTEST,
+    "config/environments/qa.yaml": "name: qa\n",
+    "config/environments/dev.yaml": "name: dev\n",
+    "tests/ui/test_login.py": (
+        "from pathlib import Path\n\nimport pytest\n\n\n"
+        "@pytest.mark.smoke\ndef test_valid_login():\n"
+        "    Path('reports').mkdir(exist_ok=True)\n"
+        "    Path('reports/hello.txt').write_text('hi')\n\n\n"
+        "@pytest.mark.regression\ndef test_always_fails():\n"
+        "    assert 1 == 2, 'expected 1 but was 2'\n\n\n"
+        "class TestGroup:\n"
+        "    @pytest.mark.smoke\n"
+        "    @pytest.mark.parametrize('n', [1, 2])\n"
+        "    def test_param(self, n):\n"
+        "        assert n > 0\n"
+    ),
+    "tests/ui/test_envcheck.py": (
+        "import os\n\nimport pytest\n\n\n@pytest.mark.regression\n"
+        "def test_environment_is_scrubbed():\n"
+        "    assert 'QAP_API_KEY' not in os.environ\n"
+        "    assert 'OPENAI_API_KEY' not in os.environ\n"
+        "    assert os.environ.get('FROM_DOTENV') == 'yes'\n"
+        "    assert os.environ.get('PASSED_THROUGH') == '1'\n"
+    ),
+    "tests/ui/test_slow.py": (
+        "import time\n\nimport pytest\n\n\n@pytest.mark.login\n"
+        "def test_slow():\n    time.sleep(60)\n"
+    ),
+    "tests/api/test_api.py": (
+        "import pytest\n\npytestmark = pytest.mark.api\n\n\n"
+        "@pytest.mark.smoke\ndef test_api_ok():\n    pass\n"
+    ),
+}
+
+
+def _git(repo: Path, *args: str) -> None:
+    subprocess.run(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@t", *args],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+    )
+
+
+@pytest.fixture
+def target_repo(tmp_path):
+    """A small committed git repo that looks like your automation framework."""
+    repo = tmp_path / "target"
+    for rel, text in FAKE_FILES.items():
+        path = repo / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    _git(repo, "init", "-q")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "init")
+    (repo / ".env").write_text("FROM_DOTENV=yes\n")  # ignored by git, like yours
+    return repo
+
+
+@pytest.fixture
+def exec_service(target_repo, tmp_path, db, monkeypatch):
+    monkeypatch.setenv("QAP_API_KEY", "should-not-leak")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-should-not-leak")
+    monkeypatch.setenv("PASSED_THROUGH", "1")
+    return ExecutionService(
+        repo=target_repo,
+        python=Path(sys.executable),
+        workspaces=WorkspaceManager(target_repo, tmp_path / "ws"),
+        runs_dir=tmp_path / "runs",
+        default_timeout_s=120,
+        passthrough=("PASSED_THROUGH",),
+    )
 
 
 @pytest.fixture

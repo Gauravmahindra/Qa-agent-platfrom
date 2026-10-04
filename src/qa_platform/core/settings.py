@@ -6,7 +6,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import SecretStr
+from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -50,6 +50,21 @@ class Settings(BaseSettings):
     target_repo: Path | None = None
     tracing_enabled: bool = True
     trace_max_chars: int = 4000
+
+    target_python: Path | None = None  # the target repo's venv python
+    target_ref: str = "HEAD"
+    workspace_root: Path = Path(".data/workspaces")
+    runs_dir: Path = Path(".data/runs")
+    run_timeout_s: int = 900
+    max_workers: int = 4
+    runner_env_passthrough: str = ""  # comma-separated variable names
+    keep_workspaces: bool = False  # keep worktrees for debugging
+    artifact_max_mb: int = 200
+
+    @field_validator("target_repo", "target_python", mode="before")
+    @classmethod
+    def _blank_is_none(cls, value: object) -> object:
+        return None if isinstance(value, str) and not value.strip() else value
 
 
 @lru_cache(maxsize=1)

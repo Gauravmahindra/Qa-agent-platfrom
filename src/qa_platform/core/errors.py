@@ -7,3 +7,7 @@ class QAPlatformError(Exception):
 
 class ConfigurationError(QAPlatformError):
     """Missing or invalid configuration."""
+
+
+class ExecutionError(QAPlatformError):
+    """A test run could not be set up or executed as requested."""

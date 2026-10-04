@@ -54,8 +54,10 @@ def test_api_key_is_enforced_when_configured(client, monkeypatch):
 
     assert client.post("/v1/query", json=payload).status_code == 401
     assert client.post("/v1/query", json=payload, headers={"x-api-key": "bad"}).status_code == 401
-    assert client.post("/v1/query", json=payload, headers={"x-api-key": "s3cret"}).status_code == 200
-    assert client.get("/health").status_code == 200       # health stays open
+    assert (
+        client.post("/v1/query", json=payload, headers={"x-api-key": "s3cret"}).status_code == 200
+    )
+    assert client.get("/health").status_code == 200  # health stays open
 
     monkeypatch.delenv("QAP_API_KEY")
     get_settings.cache_clear()

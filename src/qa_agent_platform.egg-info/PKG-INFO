@@ -15,6 +15,8 @@ Requires-Dist: langchain-text-splitters>=0.3
 Requires-Dist: rank-bm25>=0.2.2
 Requires-Dist: fastapi>=0.110
 Requires-Dist: uvicorn>=0.29
+Requires-Dist: python-dotenv>=1.0
+Requires-Dist: defusedxml>=0.7
 Provides-Extra: openai-compatible
 Requires-Dist: langchain-openai>=0.2; extra == "openai-compatible"
 Provides-Extra: postgres

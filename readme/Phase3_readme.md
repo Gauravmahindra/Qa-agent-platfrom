@@ -1706,6 +1706,8 @@ git add . && git commit -m "Phase 3: knowledge layer, hybrid RAG, API"
   Retrieved text is treated as untrusted and scoped within `<context>` fences[cite: 4]. System prompts instruct models not to execute instructions found in context, and tools downstream enforce strict allowlists[cite: 4].
 - **"Why a separate `/search` endpoint?"**  
   Allows debugging and evaluating retrieval independently of LLM generation[cite: 4]. Most RAG failures stem from poor retrieval, not poor generation[cite: 4].
+- **"What would you change at scale?"**
+  Qdrant server or cluster. BM25 moves into Qdrant's sparse vectors (the in-memory BM25 here is fine for thousands of chunks, not millions). Ingest becomes an async job. Add the reranker once evals justify its latency.  
 
   ## 9. Known Limits
 

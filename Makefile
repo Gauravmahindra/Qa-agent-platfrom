@@ -35,3 +35,9 @@ ingest:
 
 serve:
 	python -m qa_platform.cli serve
+
+
+.PHONY: run-smoke
+run-smoke:
+	python -m qa_platform.cli run-tests --target ui --suite smoke
+

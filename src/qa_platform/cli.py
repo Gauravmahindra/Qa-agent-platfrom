@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+import json
+import subprocess
 import sys
 import time
 
@@ -11,6 +13,9 @@ import httpx
 from qa_platform.core.errors import QAPlatformError
 from qa_platform.core.logging import configure_logging
 from qa_platform.core.settings import get_settings
+from qa_platform.execution.factory import get_execution_service
+from qa_platform.execution.models import RunSpec
+from qa_platform.execution.spec import BROWSERS, SHOTS, SUITES
 from qa_platform.gateway.llm import get_chat_model, get_embeddings
 from qa_platform.knowledge.factory import get_rag_service, get_retriever, get_store
 from qa_platform.knowledge.ingest import ingest
@@ -57,6 +62,8 @@ def doctor() -> int:
         print(f"knowledge: {get_store().count()} chunks indexed")
     except Exception as exc:
         problems.append(f"Vector store problem: {exc}")
+
+    problems += _check_target()
 
     if "ollama" in (s.llm_provider, s.judge_provider, s.embedding_provider):
         needed = [s.embedding_model] if s.embedding_provider == "ollama" else []
@@ -187,6 +194,54 @@ def cmd_serve(host: str, port: int) -> int:
     return 0
 
 
+def _check_target() -> list[str]:
+    if not get_settings().target_repo:
+        return ["QAP_TARGET_REPO is not set (needed from Phase 4)"]
+    try:
+        service = get_execution_service()
+        service.workspaces.ensure_repo()
+    except QAPlatformError as exc:
+        return [str(exc)]
+    probe = subprocess.run(
+        [str(service.python), "-c", "import pytest, playwright"],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    if probe.returncode != 0:
+        return [f"Target python cannot import pytest/playwright: {probe.stderr.strip()[-200:]}"]
+    print(f"target   : {service.repo} (python: {service.python})")
+    return []
+
+
+def cmd_run_tests(args: argparse.Namespace) -> int:
+    spec = RunSpec(
+        target=args.target,
+        suite=args.suite,
+        env=args.env,
+        browser=args.browser,
+        shots=args.shots,
+        common_cases=args.common_cases,
+        workers=args.workers,
+        keyword=args.keyword,
+        ref=args.ref,
+    )
+    result = get_execution_service().run_tests(spec)
+    print(result.summary())
+    print(f"\nrun_id={result.run_id}")
+    print(f"files : .data/runs/{result.run_id}/  (result.json, junit.xml, logs, artifacts)")
+    return 0 if result.status == "passed" else 1
+
+
+def cmd_results(run_id: str) -> int:
+    data = get_execution_service().get_result(run_id)
+    if data is None:
+        print(f"No result for run id {run_id}")
+        return 1
+    print(json.dumps(data, indent=2)[:6000])
+    return 0
+
+
 def main() -> int:
     configure_logging()
     parser = argparse.ArgumentParser(prog="qa-platform")
@@ -210,6 +265,20 @@ def main() -> int:
     serve = sub.add_parser("serve")
     serve.add_argument("--host", default="127.0.0.1")
     serve.add_argument("--port", type=int, default=8000)
+
+    rt = sub.add_parser("run-tests", help="run the target repo's tests in a sandbox")
+    rt.add_argument("--target", choices=["ui", "api", "all"], default="ui")
+    rt.add_argument("--suite", choices=SUITES, default="smoke")
+    rt.add_argument("--env", default=None)
+    rt.add_argument("--browser", choices=BROWSERS, default="chromium")
+    rt.add_argument("--shots", choices=SHOTS, default="failure")
+    rt.add_argument("--common-cases", action="store_true")
+    rt.add_argument("--workers", type=int, default=1)
+    rt.add_argument("--keyword", default=None)
+    rt.add_argument("--ref", default=None)
+    res = sub.add_parser("results")
+    res.add_argument("run_id")
+
     args = parser.parse_args()
 
     try:
@@ -234,6 +303,12 @@ def main() -> int:
             return cmd_search(args.text, args.top_k or 5, args.source_type)
         if args.command == "ask":
             return cmd_ask(args.text, args.top_k, args.source_type)
+
+        if args.command == "run-tests":
+            return cmd_run_tests(args)
+        if args.command == "results":
+            return cmd_results(args.run_id)
+
     except QAPlatformError as exc:
         print(f"Configuration error: {exc}", file=sys.stderr)
         return 2

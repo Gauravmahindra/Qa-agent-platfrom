@@ -9,9 +9,11 @@ src/qa_platform/__init__.py
 src/qa_platform/cli.py
 src/qa_platform/agent/__init__.py
 src/qa_platform/api/__init__.py
+src/qa_platform/api/app.py
 src/qa_platform/core/__init__.py
 src/qa_platform/core/errors.py
 src/qa_platform/core/logging.py
+src/qa_platform/core/prompts.py
 src/qa_platform/core/redaction.py
 src/qa_platform/core/settings.py
 src/qa_platform/evaluation/__init__.py
@@ -19,6 +21,14 @@ src/qa_platform/execution/__init__.py
 src/qa_platform/gateway/__init__.py
 src/qa_platform/gateway/llm.py
 src/qa_platform/knowledge/__init__.py
+src/qa_platform/knowledge/chunker.py
+src/qa_platform/knowledge/factory.py
+src/qa_platform/knowledge/ingest.py
+src/qa_platform/knowledge/loader.py
+src/qa_platform/knowledge/models.py
+src/qa_platform/knowledge/rag.py
+src/qa_platform/knowledge/retriever.py
+src/qa_platform/knowledge/store.py
 src/qa_platform/learning/__init__.py
 src/qa_platform/mcp_server/__init__.py
 src/qa_platform/observability/__init__.py
