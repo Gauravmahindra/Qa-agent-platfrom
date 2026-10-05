@@ -75,7 +75,7 @@ def test_feedback_is_stored_as_pending(client):
 
 
 class FakeAgent:
-    def run(self, task, thread_id=None):
+    def run(self, task, thread_id=None, skill=None):
         return AgentResult(
             "r1",
             thread_id or "t1",

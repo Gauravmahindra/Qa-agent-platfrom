@@ -6,6 +6,7 @@ from functools import lru_cache
 
 from qa_platform.core.errors import ConfigurationError
 from qa_platform.core.settings import get_settings
+from qa_platform.execution.changes import ChangeService
 from qa_platform.execution.service import ExecutionService
 from qa_platform.execution.workspace import WorkspaceManager
 
@@ -35,5 +36,12 @@ def get_execution_service() -> ExecutionService:
     )
 
 
+@lru_cache(maxsize=1)
+def get_change_service() -> ChangeService:
+    s = get_settings()
+    return ChangeService(get_execution_service(), s.proposals_dir.resolve())
+
+
 def reset_execution_caches() -> None:
     get_execution_service.cache_clear()
+    get_change_service.cache_clear()

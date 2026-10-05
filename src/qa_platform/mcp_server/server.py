@@ -36,14 +36,31 @@ class ToolCallFailed(Exception):
     """Raised so the SDK marks the MCP result isError=true. The message is our JSON error."""
 
 
-def resolve_allowed(registry: ToolRegistry, names: list[str], read_only: bool) -> set[str]:
+def _risk(registry: ToolRegistry, name: str) -> Risk:
+    spec = registry.get(name)
+    assert spec is not None
+    return spec.risk
+
+
+def resolve_allowed(
+    registry: ToolRegistry, names: list[str], read_only: bool, allow_write: bool = False
+) -> set[str]:
     """Least privilege: decide which tools this server instance exposes."""
     allowed = set(names) if names else set(registry.names())
     unknown = allowed - set(registry.names())
     if unknown:
         raise ConfigurationError(f"Unknown tool(s) in QAP_MCP_TOOLS: {sorted(unknown)}")
+    if not allow_write:
+        writers = {n for n in allowed if _risk(registry, n) is Risk.WRITE}
+        if writers & set(names):
+            raise ConfigurationError(
+                f"Tool(s) {sorted(writers & set(names))} change the repo (write risk). "
+                "Set QAP_MCP_ALLOW_WRITE=true to expose them. The approval gate lives in the "
+                "agent, so an MCP host must then provide its own approval step."
+            )
+        allowed -= writers
     if read_only:
-        allowed = {n for n in allowed if registry.get(n).risk is Risk.READ}  # type: ignore[union-attr]
+        allowed = {n for n in allowed if _risk(registry, n) is Risk.READ}
     return allowed
 
 
@@ -105,7 +122,7 @@ def main() -> int:
         init_db()
         registry = get_registry()
         names = [n.strip() for n in s.mcp_tools.split(",") if n.strip()]
-        allowed = resolve_allowed(registry, names, s.mcp_read_only)
+        allowed = resolve_allowed(registry, names, s.mcp_read_only, s.mcp_allow_write)
     except QAPlatformError as exc:
         print(f"Configuration error: {exc}", file=sys.stderr)
         return 2

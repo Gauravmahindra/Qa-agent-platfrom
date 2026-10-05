@@ -103,3 +103,28 @@ def test_stale_workspaces_are_cleaned(mgr):
     os.utime(old, (past, past))
     assert mgr.cleanup_stale(24) == ["old"]
     assert not old.exists()
+
+
+@pytest.mark.parametrize("path", ["tests/conftest.py", "tests/ui/conftest.py"])
+def test_conftest_files_are_never_writable(path):
+    with pytest.raises(ExecutionError):
+        check_writable(path)
+
+
+@pytest.mark.parametrize(
+    "path", ["tests/ui/test_x.py", "framework", "config/environments/qa.yaml", "pytest.ini", ""]
+)
+def test_readable_paths(path):
+    from qa_platform.execution.workspace import check_readable
+
+    assert check_readable(path) == path
+
+
+@pytest.mark.parametrize(
+    "path", [".env", ".git/config", "../x", "/etc/passwd", ".gitignore", "tests/key.pem"]
+)
+def test_unreadable_paths(path):
+    from qa_platform.execution.workspace import check_readable
+
+    with pytest.raises(ExecutionError):
+        check_readable(path)

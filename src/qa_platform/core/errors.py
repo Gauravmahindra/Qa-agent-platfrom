@@ -19,3 +19,15 @@ class InvalidRunRequestError(ExecutionError):
 
 class AgentError(QAPlatformError):
     """The agent could not do what was asked (for example nothing to resume)."""
+
+
+class ChangeRejectedError(ExecutionError):
+    """A proposed change was refused. Carries what an agent needs to react."""
+
+    def __init__(
+        self, code: str, message: str, retryable: bool = False, hint: str | None = None
+    ) -> None:
+        super().__init__(message)
+        self.code = code
+        self.retryable = retryable
+        self.hint = hint

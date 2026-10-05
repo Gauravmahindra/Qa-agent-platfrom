@@ -23,7 +23,7 @@ from qa_platform.execution.spec import (
     build_env,
     validate_spec,
 )
-from qa_platform.execution.workspace import WorkspaceManager
+from qa_platform.execution.workspace import WorkspaceManager, write_files
 from qa_platform.observability.tracer import current_run_id, span, start_run
 from qa_platform.storage.models import new_id
 
@@ -71,12 +71,14 @@ class ExecutionService:
         env_dir = self.repo / "config" / "environments"
         return sorted(p.stem for p in env_dir.glob("*.yaml")) if env_dir.is_dir() else None
 
-    def run_tests(self, spec: RunSpec) -> RunResult:
+    def run_tests(self, spec: RunSpec, overlay: dict[str, str] | None = None) -> RunResult:
         validate_spec(spec, self._available_envs(), self.max_workers)
         timeout_s = spec.timeout_s or self.default_timeout_s
         payload = {k: v for k, v in vars(spec).items() if v not in (None, (), False)}
+        if overlay:
+            payload["overlay_files"] = len(overlay)
         with _traced(payload) as (exec_id, handle):
-            result = self._execute(exec_id, spec, timeout_s)
+            result = self._execute(exec_id, spec, timeout_s, overlay)
             handle.set_output(result.brief())
         return result
 
@@ -87,7 +89,9 @@ class ExecutionService:
         return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
 
     # ------------------------------------------------------------------ internals
-    def _execute(self, exec_id: str, spec: RunSpec, timeout_s: int) -> RunResult:
+    def _execute(
+        self, exec_id: str, spec: RunSpec, timeout_s: int, overlay: dict[str, str] | None = None
+    ) -> RunResult:
         run_dir = self.runs_dir / exec_id
         run_dir.mkdir(parents=True, exist_ok=True)
         out_log, err_log = run_dir / "stdout.log", run_dir / "stderr.log"
@@ -99,6 +103,8 @@ class ExecutionService:
         started = time.perf_counter()
         ref = spec.ref or self.default_ref
         with self.workspaces.temporary(ref) as ws:
+            if overlay:
+                write_files(ws, overlay)  # re-validated: same allowlist as apply
             log.info("run_tests_start", exec_id=exec_id, commit=ws.commit[:8], cmd=command[3:])
             exit_code, timed_out = run_process(command, ws.path, env, timeout_s, out_log, err_log)
             artifacts = self._copy_artifacts(ws.path, run_dir / "artifacts")

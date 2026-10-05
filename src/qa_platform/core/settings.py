@@ -76,6 +76,9 @@ class Settings(BaseSettings):
     agent_checkpoint: str = "sqlite"  # sqlite | memory
     agent_checkpoint_path: Path = Path(".data/agent_checkpoints.db")
 
+    proposals_dir: Path = Path(".data/proposals")
+    mcp_allow_write: bool = False
+
     @field_validator("target_repo", "target_python", mode="before")
     @classmethod
     def _blank_is_none(cls, value: object) -> object:

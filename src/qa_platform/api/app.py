@@ -120,6 +120,7 @@ class FeedbackRequest(BaseModel):
 class AgentRunRequest(BaseModel):
     task: str = Field(min_length=3, max_length=4000)
     thread_id: str | None = Field(default=None, pattern=THREAD_ID)
+    skill: str | None = Field(default=None, pattern=r"^[a-z_]{1,40}$")
 
 
 class AgentDecisionRequest(BaseModel):
@@ -199,7 +200,7 @@ def feedback(body: FeedbackRequest) -> dict[str, str]:
 
 @v1.post("/agent/run", response_model=AgentResultOut)
 def agent_run(body: AgentRunRequest, agent: AgentDep) -> AgentResultOut:
-    return AgentResultOut(**asdict(agent.run(body.task, body.thread_id)))
+    return AgentResultOut(**asdict(agent.run(body.task, body.thread_id, body.skill)))
 
 
 @v1.post("/agent/{thread_id}/decision", response_model=AgentResultOut)

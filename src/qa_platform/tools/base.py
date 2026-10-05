@@ -101,6 +101,7 @@ class ToolSpec:
     args_model: type[ToolArgs]
     handler: Callable[[Any], Any]
     risk: Risk = Risk.READ
+    preview: Callable[[Any], str] | None = None
 
     @property
     def needs_approval(self) -> bool:

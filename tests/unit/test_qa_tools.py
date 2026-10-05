@@ -85,9 +85,13 @@ def test_catalogue_and_risk_levels(ex):
         "list_tests",
         "run_tests",
         "get_run_result",
+        "browse_repo",
+        "draft_change",
+        "apply_change",
     ]
-    assert reg.get("run_tests").risk.value == "execute"
-    assert reg.get("search_knowledge").risk.value == "read"
+    assert reg.get("apply_change").risk.value == "write"
+    assert reg.get("apply_change").preview is not None
+    assert reg.get("draft_change").risk.value == "execute"
 
 
 def test_schema_literals_match_the_execution_allowlists():

@@ -86,3 +86,12 @@ def test_resolve_allowed_defaults_read_only_and_unknown_names():
     assert resolve_allowed(reg, ["run", "echo"], True) == {"echo"}
     with pytest.raises(ConfigurationError, match="nope"):
         resolve_allowed(reg, ["nope"], False)
+
+
+def test_write_tools_are_hidden_from_mcp_unless_enabled():
+    reg = make_registry()
+    reg.register(ToolSpec("save", "Saves.", NoArgs, lambda a: {}, Risk.WRITE))
+    assert "save" not in resolve_allowed(reg, [], False)
+    assert "save" in resolve_allowed(reg, [], False, allow_write=True)
+    with pytest.raises(ConfigurationError, match="write risk"):
+        resolve_allowed(reg, ["save"], False)

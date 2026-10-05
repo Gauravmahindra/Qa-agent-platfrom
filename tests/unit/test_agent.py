@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 import pytest
 from langchain_core.messages import AIMessage
 from langgraph.checkpoint.memory import MemorySaver
@@ -11,7 +13,7 @@ from qa_platform.storage import repository as repo
 pytestmark = pytest.mark.unit
 
 
-def make_service(script=None, *, model=None, limits=None, allowed=None):
+def make_service(script=None, *, model=None, limits=None, allowed=None, skills=None):
     registry, calls = make_agent_registry()
     model = model or ScriptedChat(script=script)
     limits = limits or AgentLimits()
@@ -22,8 +24,9 @@ def make_service(script=None, *, model=None, limits=None, allowed=None):
         limits=limits,
         checkpointer=MemorySaver(),
         system_prompt="You are a test agent.",
+        skills=skills,
     )
-    return AgentService(graph, limits), model, calls
+    return AgentService(graph, limits, skills=tuple(skills or ())), model, calls
 
 
 def test_answers_directly_without_tools(db):
@@ -174,3 +177,40 @@ def test_hidden_write_tool_never_asks_a_human(db):
     assert result.status == "completed"
     assert result.pending_approval is None
     assert calls["deploy"] == 0
+
+
+def test_approval_request_shows_a_preview_of_the_action(db):
+    service, _, _ = make_service([tool_msg(("deploy", {"target": "qa"}))])
+    paused = service.run("deploy")
+    assert paused.pending_approval["calls"][0]["preview"] == "Would deploy qa"
+
+
+def test_skill_playbook_is_added_to_the_system_prompt(db):
+    service, model, _ = make_service(
+        [AIMessage(content="ok")], skills={"generate_tests": "PLAYBOOK-XYZ"}
+    )
+    service.run("write tests", skill="generate_tests")
+    service.run("plain question")
+    assert "PLAYBOOK-XYZ" in model.seen[0][0].content
+    assert "PLAYBOOK-XYZ" not in model.seen[1][0].content
+
+
+def test_unknown_skill_is_rejected(db):
+    service, _, _ = make_service([AIMessage(content="ok")], skills={"a": "x"})
+    with pytest.raises(AgentError, match="Unknown skill"):
+        service.run("hi", skill="nope")
+
+
+def test_missing_preview_is_flagged_not_hidden(db):
+    registry, _ = make_agent_registry()
+    registry._tools["deploy"] = replace(registry.get("deploy"), preview=lambda a: 1 / 0)
+    limits = AgentLimits()
+    graph = build_agent_graph(
+        ScriptedChat(script=[tool_msg(("deploy", {"target": "qa"}))]),
+        registry,
+        limits=limits,
+        checkpointer=MemorySaver(),
+        system_prompt="x",
+    )
+    paused = AgentService(graph, limits).run("deploy")
+    assert "PREVIEW UNAVAILABLE" in paused.pending_approval["calls"][0]["preview"]

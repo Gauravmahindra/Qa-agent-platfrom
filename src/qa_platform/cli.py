@@ -10,13 +10,13 @@ import time
 
 import httpx
 
-from qa_platform.agent.factory import get_agent_service
+from qa_platform.agent.factory import SKILLS, get_agent_service
 from qa_platform.agent.service import AgentResult
 from qa_platform.agent.workflows import run_and_report
 from qa_platform.core.errors import QAPlatformError
 from qa_platform.core.logging import configure_logging
 from qa_platform.core.settings import get_settings
-from qa_platform.execution.factory import get_execution_service
+from qa_platform.execution.factory import get_change_service, get_execution_service
 from qa_platform.execution.models import RunSpec
 from qa_platform.execution.spec import BROWSERS, SHOTS, SUITES
 from qa_platform.gateway.llm import get_chat_model, get_embeddings
@@ -281,6 +281,8 @@ def _ask_human(pending: dict, auto_yes: bool) -> tuple[bool, str | None]:
     print("\nApproval needed. The agent wants to run:")
     for call in pending.get("calls", []):
         print(f"  {call['tool']}  {json.dumps(call['args'])}")
+        if call.get("preview"):
+            print("\n" + call["preview"] + "\n")
     if auto_yes:
         return True, "auto-approved with --yes"
     try:
@@ -290,14 +292,19 @@ def _ask_human(pending: dict, auto_yes: bool) -> tuple[bool, str | None]:
     return answer in ("y", "yes"), None if answer in ("y", "yes") else "rejected in terminal"
 
 
-def cmd_agent(task: str, thread_id: str | None, auto_yes: bool) -> int:
+def cmd_agent(task: str, thread_id: str | None, auto_yes: bool, skill: str | None) -> int:
     service = get_agent_service()
-    result = service.run(task, thread_id)
+    result = service.run(task, thread_id, skill)
     while result.status == "awaiting_approval" and result.pending_approval:
         approve, reason = _ask_human(result.pending_approval, auto_yes)
         result = service.resume(result.thread_id, approve, reason)
     _print_agent_result(result)
     return 0 if result.status == "completed" else 1
+
+
+def cmd_proposal(proposal_id: str) -> int:
+    print(get_change_service().preview(proposal_id))
+    return 0
 
 
 def cmd_report(args: argparse.Namespace) -> int:
@@ -360,6 +367,9 @@ def main() -> int:
     rp.add_argument("--suite", choices=SUITES, default="smoke")
     rp.add_argument("--env", default=None)
 
+    ag.add_argument("--skill", choices=SKILLS, default=None, help="use a task playbook")
+    pr = sub.add_parser("proposal", help="show a stored change proposal")
+    pr.add_argument("proposal_id")
     args = parser.parse_args()
 
     try:
@@ -399,6 +409,11 @@ def main() -> int:
             return cmd_agent(args.text, args.thread, args.yes)
         if args.command == "report":
             return cmd_report(args)
+
+        if args.command == "agent":
+            return cmd_agent(args.text, args.thread, args.yes, args.skill)
+        if args.command == "proposal":
+            return cmd_proposal(args.proposal_id)
 
     except QAPlatformError as exc:
         print(f"Configuration error: {exc}", file=sys.stderr)

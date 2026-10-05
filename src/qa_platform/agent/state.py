@@ -13,3 +13,4 @@ class AgentState(TypedDict, total=False):
     seen: dict[str, int]  # signature of each call -> times requested (loop guard)
     approved: bool | None  # outcome of the last approval step
     stop_reason: str | None  # max_steps | max_tool_calls | model_error | None
+    skill: str | None

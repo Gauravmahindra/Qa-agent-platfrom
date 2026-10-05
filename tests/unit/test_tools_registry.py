@@ -1,7 +1,7 @@
 import pytest
 from pydantic import Field
 
-from qa_platform.core.errors import ConfigurationError, ExecutionError
+from qa_platform.core.errors import ChangeRejectedError, ConfigurationError, ExecutionError
 from qa_platform.observability.tracer import start_run
 from qa_platform.storage import repository as repo
 from qa_platform.tools.base import Risk, ToolArgs, ToolFailure, ToolResult, ToolSpec
@@ -136,3 +136,32 @@ def test_inside_an_agent_run_it_becomes_a_span(db):
     spans = repo.get_spans(run.id)
     assert [(s.kind, s.name) for s in spans] == [("tool", "echo")]
     assert repo.list_runs(kind="tool_call") == []
+
+
+def test_preview_is_validated_redacted_and_optional(db):
+    reg = ToolRegistry()
+    reg.register(
+        ToolSpec(
+            "echo",
+            "Echo.",
+            EchoArgs,
+            lambda a: {},
+            Risk.WRITE,
+            preview=lambda a: f"would echo {a.text} token=abc123",
+        )
+    )
+    out = reg.preview("echo", {"text": "hi"})
+    assert out.startswith("would echo hi") and "abc123" not in out
+    assert reg.preview("echo", {}) is None
+    assert reg.preview("nope", {}) is None
+    assert reg.preview("echo", {"text": "hi"}, allowed=set()) is None
+    assert make_registry().preview("echo", {"text": "x"}) is None
+
+
+def test_change_rejections_keep_code_retryability_and_hint(db):
+
+    def handler(_args):
+        raise ChangeRejectedError("static_check_failed", "bad file", True, "fix it")
+
+    error = make_registry(handler).call("echo", {"text": "a"}).error
+    assert (error.code, error.retryable, error.hint) == ("static_check_failed", True, "fix it")

@@ -9,11 +9,13 @@ from typing import Any
 from qa_platform.agent.graph import AgentLimits, build_agent_graph
 from qa_platform.agent.service import AgentService
 from qa_platform.core.errors import ConfigurationError
+from qa_platform.core.prompts import load_prompt
 from qa_platform.core.settings import Settings, get_settings
 from qa_platform.gateway.llm import get_chat_model
 from qa_platform.tools.factory import get_registry
 
 RISKS = {"read", "execute", "write"}
+SKILLS = ("generate_tests", "add_api_cases", "refactor")
 
 
 def _limits(s: Settings) -> AgentLimits:
@@ -55,14 +57,16 @@ def get_agent_service() -> AgentService:
     if unknown:
         raise ConfigurationError(f"QAP_AGENT_TOOLS has unknown tools: {sorted(unknown)}")
     limits = _limits(s)
+    skills = {name: load_prompt(f"skill_{name}.v1") for name in SKILLS}
     graph = build_agent_graph(
         get_chat_model(),
         registry,
         allowed=names or None,
         limits=limits,
         checkpointer=_checkpointer(s),
+        skills=skills,
     )
-    return AgentService(graph, limits)
+    return AgentService(graph, limits, skills=SKILLS)
 
 
 def reset_agent_caches() -> None:

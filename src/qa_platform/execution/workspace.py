@@ -29,19 +29,90 @@ DEFAULT_WRITABLE = ("tests/*", "framework/*", "test_data/*")
 DENIED_PARTS = frozenset({".git", ".github"})
 DENIED_SUFFIXES = frozenset({".pem", ".key"})
 
+DEFAULT_WRITABLE = ("tests/*", "framework/*", "test_data/*")
+READABLE = (
+    "tests/*",
+    "framework/*",
+    "test_data/*",
+    "config/*",
+    "conftest.py",
+    "pytest.ini",
+    "README.md",
+    "requirements.txt",
+    "Makefile",
+)
+READABLE_SUFFIXES = frozenset({".py", ".json", ".yaml", ".yml", ".md", ".txt", ".ini", ".cfg"})
+DENIED_PARTS = frozenset({".git", ".github"})
+DENIED_NAMES = frozenset({"conftest.py"})  # shared fixtures need a human author
+DENIED_SUFFIXES = frozenset({".pem", ".key"})
+
+
+def _split_safe(rel_path: str) -> PurePosixPath:
+    raw = rel_path.replace("\\", "/").strip()
+    path = PurePosixPath(raw.strip("/"))
+    if raw.startswith("/") or ".." in path.parts:
+        raise ExecutionError(f"Illegal path: {rel_path}")
+    return path
+
 
 def check_writable(rel_path: str, allow: tuple[str, ...] = DEFAULT_WRITABLE) -> str:
     """Returns the normalised path, or raises. Used before the agent writes any file."""
-    path = PurePosixPath(rel_path.replace("\\", "/"))
-    if path.is_absolute() or ".." in path.parts or not path.parts:
+    path = _split_safe(rel_path)
+    if not path.parts:
         raise ExecutionError(f"Illegal path: {rel_path}")
-    if DENIED_PARTS & set(path.parts) or path.name.startswith(".env"):
-        raise ExecutionError(f"Writing to {rel_path} is not allowed")
-    if path.suffix in DENIED_SUFFIXES:
+    blocked = (
+        DENIED_PARTS & set(path.parts)
+        or path.name.startswith(".env")
+        or path.name in DENIED_NAMES
+        or path.suffix in DENIED_SUFFIXES
+    )
+    if blocked:
         raise ExecutionError(f"Writing to {rel_path} is not allowed")
     if not any(fnmatchcase(path.as_posix(), pattern) for pattern in allow):
         raise ExecutionError(f"{rel_path} is outside the writable areas {list(allow)}")
     return path.as_posix()
+
+
+def check_readable(rel_path: str) -> str:
+    """Normalised path ('' means the repository root), or raises."""
+    path = _split_safe(rel_path)
+    if not path.parts or str(path) == ".":
+        return ""
+    if DENIED_PARTS & set(path.parts) or path.name.startswith(".env"):
+        raise ExecutionError(f"Reading {rel_path} is not allowed")
+    if path.suffix in DENIED_SUFFIXES:
+        raise ExecutionError(f"Reading {rel_path} is not allowed")
+    roots = {p.split("/")[0] for p in READABLE if p.endswith("/*")}
+    text = path.as_posix()
+    if text in roots or any(fnmatchcase(text, pattern) for pattern in READABLE):
+        return text
+    raise ExecutionError(f"{rel_path} is outside the readable areas {list(READABLE)}")
+
+
+def write_files(
+    ws: Workspace, files: dict[str, str], allow: tuple[str, ...] = DEFAULT_WRITABLE
+) -> list[str]:
+    """Writes files into a workspace, re-checking every path (including symlink escapes)."""
+    written: list[str] = []
+    for rel, content in files.items():
+        norm = check_writable(rel, allow)
+        target = ws.resolve(norm)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding="utf-8")
+        written.append(norm)
+    return written
+
+
+def _git_label(args: tuple[str, ...]) -> str:
+    """The git subcommand, skipping '-c name=value' pairs and other options."""
+    it = iter(args)
+    for arg in it:
+        if arg == "-c":
+            next(it, None)
+            continue
+        if not arg.startswith("-"):
+            return arg
+    return args[0]
 
 
 @dataclass(frozen=True)
@@ -67,24 +138,66 @@ class WorkspaceManager:
         self.root = root.resolve()
         self.keep = keep
 
-    def _git(self, *args: str, cwd: Path | None = None) -> str:
+    def _git(self, *args: str, cwd: Path | None = None, strip: bool = True) -> str:
         env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
+        label = _git_label(args)
         try:
             proc = subprocess.run(
                 ["git", *args],
                 cwd=cwd or self.repo,
                 env=env,
                 capture_output=True,
-                text=True,
+                encoding="utf-8",
+                errors="replace",
                 timeout=120,
             )
         except FileNotFoundError:
             raise ExecutionError("git is not installed or not on PATH") from None
         except subprocess.TimeoutExpired:
-            raise ExecutionError(f"git {args[0]} timed out") from None
+            raise ExecutionError(f"git {label} timed out") from None
         if proc.returncode != 0:
-            raise ExecutionError(f"git {args[0]} failed: {proc.stderr.strip()[:500]}")
-        return proc.stdout.strip()
+            raise ExecutionError(f"git {label} failed: {proc.stderr.strip()[:500]}")
+        return proc.stdout.strip() if strip else proc.stdout
+
+    def resolve_commit(self, ref: str | None = None) -> str:
+        ref = ref or "HEAD"
+        if not REF_PATTERN.match(ref):
+            raise ExecutionError(f"Invalid git ref: {ref!r}")
+        return self._git("rev-parse", "--verify", f"{ref}^{{commit}}")
+
+    def entry_type(self, commit: str, path: str) -> str | None:
+        """'blob' (file), 'tree' (folder) or None, as of a commit."""
+        out = self._git("ls-tree", commit, "--", path)
+        return out.split()[1] if out else None
+
+    def read_file(self, commit: str, path: str) -> str:
+        return self._git("show", f"{commit}:{path}", strip=False)
+
+    def list_files(self, commit: str, prefix: str = "") -> list[str]:
+        args = ["ls-tree", "-r", "--name-only", commit]
+        if prefix:
+            args += ["--", f"{prefix.rstrip('/')}/"]
+        return [line for line in self._git(*args).splitlines() if line]
+
+    def commit(self, ws: Workspace, paths: list[str], message: str) -> str:
+        """Commits exactly the given paths inside a workspace and returns the new SHA."""
+        self._git("add", "--", *paths, cwd=ws.path)
+        self._git(
+            "-c",
+            "user.name=qa-agent",
+            "-c",
+            "user.email=qa-agent@localhost",
+            "-c",
+            "core.hooksPath=/dev/null",  # the repo's own hooks must not run
+            "-c",
+            "commit.gpgsign=false",  # signing could wait for a passphrase
+            "commit",
+            "-q",
+            "-m",
+            message,
+            cwd=ws.path,
+        )
+        return self._git("rev-parse", "HEAD", cwd=ws.path)
 
     def ensure_repo(self) -> None:
         if not self.repo.is_dir():
@@ -96,10 +209,7 @@ class WorkspaceManager:
         return bool(self._git("status", "--porcelain"))
 
     def create(self, ref: str | None = None, branch: str | None = None) -> Workspace:
-        ref = ref or "HEAD"
-        if not REF_PATTERN.match(ref):
-            raise ExecutionError(f"Invalid git ref: {ref!r}")
-        commit = self._git("rev-parse", "--verify", f"{ref}^{{commit}}")
+        commit = self.resolve_commit(ref)  # defaults to HEAD and validates the ref
         ws_id = new_id()
         path = self.root / ws_id
         self.root.mkdir(parents=True, exist_ok=True)
@@ -109,7 +219,7 @@ class WorkspaceManager:
             self._git("worktree", "add", "-b", branch, str(path), commit)
         else:
             self._git("worktree", "add", "--detach", str(path), commit)
-        return Workspace(ws_id, path, ref, commit, branch)
+        return Workspace(ws_id, path, ref or "HEAD", commit, branch)
 
     def remove(self, ws: Workspace, delete_branch: bool = False) -> None:
         try:

@@ -80,5 +80,14 @@ def make_agent_registry() -> tuple[ToolRegistry, dict[str, int]]:
 
     reg = ToolRegistry()
     reg.register(ToolSpec("echo", "Echo text.", EchoArgs, echo, Risk.READ))
-    reg.register(ToolSpec("deploy", "Deploy something.", DeployArgs, deploy, Risk.WRITE))
+    reg.register(
+        ToolSpec(
+            "deploy",
+            "Deploy something.",
+            DeployArgs,
+            deploy,
+            Risk.WRITE,
+            preview=lambda a: f"Would deploy {a.target}",
+        )
+    )
     return reg, calls

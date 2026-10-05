@@ -81,13 +81,16 @@ def tool_trace(messages: list[BaseMessage]) -> list[dict[str, Any]]:
 
 
 class AgentService:
-    def __init__(self, graph: Any, limits: AgentLimits) -> None:
+    def __init__(self, graph: Any, limits: AgentLimits, skills: tuple[str, ...] = ()) -> None:
         self.graph = graph
         self.limits = limits
+        self.skills = tuple(skills)
         self.recursion_limit = limits.max_steps * 3 + 6
 
     # ------------------------------------------------------------------ public
-    def run(self, task: str, thread_id: str | None = None) -> AgentResult:
+    def run(self, task: str, thread_id: str | None = None, skill: str | None = None) -> AgentResult:
+        if skill is not None and skill not in self.skills:
+            raise AgentError(f"Unknown skill '{skill}'. Available: {list(self.skills)}")
         thread_id = thread_id or new_id()
         if self._pending(self._config(thread_id)) is not None:
             raise AgentError("This thread is waiting for an approval. Resume it first.")
@@ -98,6 +101,7 @@ class AgentService:
             "seen": {},  # budgets reset per task
             "approved": None,
             "stop_reason": None,
+            "skill": skill,
         }
         return self._drive(payload, thread_id, task)
 

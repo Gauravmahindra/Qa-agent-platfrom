@@ -7,8 +7,11 @@ from dataclasses import dataclass
 from functools import partial
 from typing import Any, Literal
 
-from pydantic import Field
+from pydantic import BaseModel, ConfigDict, Field
 
+from qa_platform.core.errors import ConfigurationError
+from qa_platform.execution.changes import ChangeService
+from qa_platform.execution.checks import FileChange
 from qa_platform.execution.models import RunSpec
 from qa_platform.execution.service import ExecutionService
 from qa_platform.knowledge.rag import RagService
@@ -22,6 +25,10 @@ MAX_FILES = 40
 PASSAGE_CHARS = 700
 
 
+def _no_changes() -> ChangeService:
+    raise ConfigurationError("Change tools are not configured.")
+
+
 @dataclass(frozen=True)
 class Services:
     """Callables, not objects: nothing heavy (Qdrant, git) is built until a tool needs it."""
@@ -29,6 +36,7 @@ class Services:
     execution: Callable[[], ExecutionService]
     retriever: Callable[[], HybridRetriever]
     rag: Callable[[], RagService]
+    changes: Callable[[], ChangeService] = _no_changes
 
 
 # ------------------------------------------------------------------ argument schemas
@@ -101,6 +109,45 @@ class GetRunResultArgs(ToolArgs):
             "A test name from 'failures'. When given, returns that test's failure detail."
         ),
     )
+
+
+class BrowseRepoArgs(ToolArgs):
+    path: str = Field(
+        "",
+        max_length=200,
+        description=(
+            "File or folder relative to the repo root, e.g. framework/pages or "
+            "tests/ui/test_login.py. Empty lists everything readable."
+        ),
+    )
+    start_line: int = Field(1, ge=1, le=100000, description="First line to read (files).")
+    ref: str | None = Field(None, max_length=200, description="Git ref. Default: configured.")
+
+
+class FileInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    path: str = Field(min_length=3, max_length=200, description="Path relative to the repo root.")
+    content: str = Field(min_length=1, max_length=30000, description="COMPLETE new file content.")
+
+
+class DraftChangeArgs(ToolArgs):
+    title: str = Field(min_length=5, max_length=80, description="Short summary of the change.")
+    files: list[FileInput] = Field(min_length=1, max_length=10)
+    node_ids: list[str] = Field(
+        default_factory=list,
+        max_length=20,
+        description=(
+            "Tests that prove the change works, e.g. tests/ui/test_x.py::test_y. "
+            "Defaults to the new/changed test files."
+        ),
+    )
+    keyword: str | None = Field(None, max_length=120, description="pytest -k expression.")
+    env: str | None = Field(None, max_length=31, description="Environment name, e.g. qa.")
+    ref: str | None = Field(None, max_length=200, description="Git ref. Default: configured.")
+
+
+class ApplyChangeArgs(ToolArgs):
+    proposal_id: str = Field(pattern=r"^[a-f0-9]{32}$", description="From draft_change.")
 
 
 # --------------------------------------------------------------------------- handlers
@@ -220,6 +267,25 @@ def _get_run_result(svc: Services, a: GetRunResultArgs) -> dict[str, Any]:
     )
 
 
+def _browse(svc: Services, a: BrowseRepoArgs) -> dict[str, Any]:
+    return svc.changes().browse(a.path, a.start_line, a.ref)
+
+
+def _draft(svc: Services, a: DraftChangeArgs) -> dict[str, Any]:
+    files = [FileChange(f.path, f.content) for f in a.files]
+    return svc.changes().draft(
+        a.title, files, node_ids=tuple(a.node_ids), keyword=a.keyword, env=a.env, ref=a.ref
+    )
+
+
+def _apply(svc: Services, a: ApplyChangeArgs) -> dict[str, Any]:
+    return svc.changes().apply(a.proposal_id)
+
+
+def _apply_preview(svc: Services, a: ApplyChangeArgs) -> str:
+    return svc.changes().preview(a.proposal_id)
+
+
 # ------------------------------------------------------------------------ descriptions
 SEARCH_DESC = (
     "Search the team's QA knowledge base (requirements, test cases, framework conventions).\n"
@@ -249,6 +315,27 @@ GET_RESULT_DESC = (
     "Get the stored result of an earlier run_tests call.\n"
     "Without 'nodeid' it returns the summary. With 'nodeid' (copied from 'failures') it returns "
     "that test's failure text, which you need to diagnose the failure."
+)
+
+BROWSE_DESC = (
+    "Read the automation repo (committed code): list a folder or read a file in chunks.\n"
+    "Use it to learn existing page objects, fixtures, test style and test data before writing "
+    "anything. Readable: tests/, framework/, test_data/, config/ and a few root files. Long "
+    "files come in chunks: continue with start_line = next_start_line."
+)
+DRAFT_DESC = (
+    "Prepare a change to the automation repo WITHOUT modifying it.\n"
+    "Checks your files (syntax, allowed paths, conventions), runs the affected tests in a "
+    "sandbox with your files applied, and stores the result as a proposal. Writable areas: "
+    "tests/, framework/, test_data/ (never conftest.py, config or CI). Send COMPLETE file "
+    "contents, not diffs. Pass node_ids of tests that prove the change (for refactors, include "
+    "the EXISTING tests that use the code). Read validation.status: passed | skipped | failed | "
+    "error | no_tests. Only passed or skipped proposals can be applied."
+)
+APPLY_DESC = (
+    "Apply a validated proposal: creates a local git branch with one commit.\n"
+    "A human reviews the diff and must approve first. Nothing is pushed or merged. If the "
+    "human rejects it, do not retry: explain what you could not do."
 )
 
 
@@ -297,6 +384,34 @@ def build_registry(services: Services, max_output_chars: int = 8000) -> ToolRegi
             args_model=GetRunResultArgs,
             handler=partial(_get_run_result, services),
             risk=Risk.READ,
+        )
+    )
+    reg.register(
+        ToolSpec(
+            name="browse_repo",
+            description=BROWSE_DESC,
+            args_model=BrowseRepoArgs,
+            handler=partial(_browse, services),
+            risk=Risk.READ,
+        )
+    )
+    reg.register(
+        ToolSpec(
+            name="draft_change",
+            description=DRAFT_DESC,
+            args_model=DraftChangeArgs,
+            handler=partial(_draft, services),
+            risk=Risk.EXECUTE,
+        )
+    )
+    reg.register(
+        ToolSpec(
+            name="apply_change",
+            description=APPLY_DESC,
+            args_model=ApplyChangeArgs,
+            handler=partial(_apply, services),
+            risk=Risk.WRITE,
+            preview=partial(_apply_preview, services),
         )
     )
     return reg

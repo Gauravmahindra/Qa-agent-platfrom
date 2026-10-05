@@ -76,11 +76,19 @@ def build_agent_graph(
     limits: AgentLimits = AgentLimits(),  # noqa: B008  (frozen dataclass, safe as default)
     checkpointer: BaseCheckpointSaver | None = None,
     system_prompt: str | None = None,
+    skills: dict[str, str] | None = None,
 ):
     # LangChain is used ONLY to describe the tools to the model. Execution goes through
     # our registry, so validation, allowlists and error codes match the MCP server.
     model = llm.bind_tools(to_langchain_tools(registry, allowed))
     prompt = system_prompt or load_prompt(PROMPT_NAME)
+    skill_texts = dict(skills or {})
+
+    def system_text(state: AgentState) -> str:
+        name = state.get("skill")
+        if name and name in skill_texts:
+            return f"{prompt}\n\n# Active skill: {name}\n{skill_texts[name]}"
+        return prompt
 
     def requires_approval(tool_name: str) -> bool:
         # A tool outside the allowlist can never run, so never ask a human about it.
@@ -92,7 +100,7 @@ def build_agent_graph(
 
     # ------------------------------------------------------------------ nodes
     def call_model(state: AgentState) -> dict[str, Any]:
-        messages = [SystemMessage(content=prompt), *state["messages"]]
+        messages = [SystemMessage(content=system_text(state)), *state["messages"]]
         try:
             reply = model.invoke(messages)
         except Exception as exc:
@@ -125,8 +133,18 @@ def build_agent_graph(
         # On resume this node re-runs from the top, so nothing before interrupt() may
         # have side effects.
         last = state["messages"][-1]
-        proposed = [{"tool": c["name"], "args": c["args"]} for c in last.tool_calls]
+        proposed = []
+        for call in last.tool_calls:
+            item: dict[str, Any] = {"tool": call["name"], "args": call["args"]}
+            preview = registry.preview(call["name"], call["args"], allowed)
+            spec = registry.get(call["name"])
+            if preview:
+                item["preview"] = preview
+            elif spec is not None and spec.preview is not None:
+                item["preview"] = "PREVIEW UNAVAILABLE. Do not approve a change you cannot see."
+            proposed.append(item)
         decision = interrupt({"type": "approval_required", "calls": proposed})
+
         if isinstance(decision, dict):
             approved = bool(decision.get("approve"))
             reason = decision.get("reason") or "no reason given"

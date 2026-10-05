@@ -10,6 +10,7 @@ import httpx
 from pydantic import ValidationError
 
 from qa_platform.core.errors import (
+    ChangeRejectedError,
     ConfigurationError,
     ExecutionError,
     InvalidRunRequestError,
@@ -21,7 +22,7 @@ from qa_platform.observability.tracer import current_run_id, span, start_run
 from qa_platform.tools.base import ToolError, ToolFailure, ToolResult, ToolSpec
 
 log = get_logger(__name__)
-MAX_STRING_CHARS = 2000
+MAX_STRING_CHARS = 6000  # (it was 2000, which would cut file contents in half).
 
 
 def _validation_error(exc: ValidationError) -> ToolError:
@@ -40,6 +41,8 @@ def _validation_error(exc: ValidationError) -> ToolError:
 def _map_exception(tool: str, exc: Exception) -> ToolError:
     if isinstance(exc, ToolFailure):
         return ToolError(exc.code, exc.message, exc.retryable, exc.hint)
+    if isinstance(exc, ChangeRejectedError):
+        return ToolError(exc.code, str(exc), exc.retryable, exc.hint)
     if isinstance(exc, InvalidRunRequestError):
         return ToolError("invalid_arguments", str(exc), True, "Correct the request and retry.")
     if isinstance(exc, ConfigurationError):
@@ -124,3 +127,17 @@ class ToolRegistry:
             log.warning("tool_error", tool=spec.name, code=error.code)
             return ToolResult.fail(error)
         return ToolResult.success(data)
+
+    def preview(
+        self, name: str, arguments: dict[str, Any] | None, allowed: set[str] | None = None
+    ) -> str | None:
+        """Human-readable description of what a tool call WOULD do. Read-only, redacted."""
+        spec = self._tools.get(name)
+        if spec is None or spec.preview is None or (allowed is not None and name not in allowed):
+            return None
+        try:
+            args = spec.args_model.model_validate(arguments or {})
+            return sanitize(spec.preview(args), 4000)
+        except Exception as exc:
+            log.warning("tool_preview_failed", tool=name, error=sanitize(str(exc), 200))
+            return None
