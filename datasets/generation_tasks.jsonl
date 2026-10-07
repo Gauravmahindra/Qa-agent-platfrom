@@ -1,0 +1,3 @@
+{"id":"g01_empty_username","task":"Write an automated test for TC-LOGIN-005 (empty username).","skill":"generate_tests","expects_text":["Username is required"],"allowed_prefixes":["tests/","framework/"]}
+{"id":"g02_empty_password","task":"Write an automated test for the empty password case in REQ-LOGIN-004.","skill":"generate_tests","expects_text":["Password is required"],"allowed_prefixes":["tests/","framework/"]}
+{"id":"g03_api_id_zero","task":"Add a negative case for get_post with id 0 expecting 404.","skill":"add_api_cases","expects_text":["\"expectedCode\": 404","\"id\": 0"],"allowed_prefixes":["test_data/api/get_post/"]}

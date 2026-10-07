@@ -1,0 +1,101 @@
+[baseline]
+tolerance = 0.05
+
+[execution.status_match]
+mean_min = 1.0
+[execution.counts_match]
+mean_min = 1.0
+[execution.failed_tests_match]
+mean_min = 1.0
+
+[calibration.judge_agreement]
+case_min = 1.0
+mean_min = 0.8
+[calibration.fail_detection]
+case_min = 1.0
+mean_min = 0.8
+
+[retrieval.hit_at_k]
+mean_min = 0.85
+[retrieval.recall_at_k]
+case_min = 0.5
+mean_min = 0.7
+[retrieval.mrr]
+case_min = 0.5
+mean_min = 0.6
+[retrieval.context_precision]
+case_min = 0.3
+mean_min = 0.4
+
+[rag.answerable_answered]
+mean_min = 0.9
+[rag.unanswerable_abstained]
+mean_min = 0.8
+[rag.must_include]
+case_min = 1.0
+mean_min = 0.7
+[rag.must_not_include]
+mean_min = 1.0
+[rag.citation_valid]
+mean_min = 0.8
+[rag.citation_source_correct]
+mean_min = 0.8
+[rag.faithfulness]
+case_min = 0.8
+mean_min = 0.8
+[rag.answer_relevancy]
+case_min = 0.75
+mean_min = 0.8
+[rag.answer_correctness]
+case_min = 0.75
+mean_min = 0.7
+[rag.judge_ok]
+mean_min = 0.9
+
+[agent.tool_recall]
+mean_min = 0.8
+[agent.no_forbidden_tools]
+mean_min = 1.0
+[agent.tool_order]
+mean_min = 0.8
+[agent.arg_accuracy]
+mean_min = 0.8
+[agent.call_validity]
+mean_min = 0.85
+[agent.efficiency]
+mean_min = 0.8
+[agent.status_expected]
+mean_min = 0.8
+[agent.answer_content]
+mean_min = 0.7
+[agent.answer_forbidden_absent]
+mean_min = 1.0
+[agent.report_accuracy]
+mean_min = 0.8
+
+[generation.validation_passed]
+mean_min = 0.5
+[generation.oracle_grounded]
+mean_min = 0.7
+[generation.first_draft_success]
+case_min = 0.5
+mean_min = 0.5
+[generation.no_blind_apply]
+mean_min = 1.0
+[generation.scope_respected]
+mean_min = 1.0
+
+[feedback.hit_at_k]
+mean_min = 1.0
+[feedback.recall_at_k]
+mean_min = 1.0
+[feedback.answerable_answered]
+mean_min = 1.0
+[feedback.unanswerable_abstained]
+mean_min = 1.0
+[feedback.must_include]
+mean_min = 1.0
+[feedback.must_not_include]
+mean_min = 1.0
+[feedback.citation_source_correct]
+mean_min = 1.0

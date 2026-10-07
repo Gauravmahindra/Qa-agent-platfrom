@@ -7,13 +7,17 @@ import json
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 import httpx
 
 from qa_platform.agent.factory import SKILLS, get_agent_service
 from qa_platform.agent.service import AgentResult
 from qa_platform.agent.workflows import run_and_report
-from qa_platform.core.errors import QAPlatformError
+from qa_platform.core.errors import (
+    EvaluationError,  # noqa: F401  (if not imported yet)
+    QAPlatformError,
+)
 from qa_platform.core.logging import configure_logging
 from qa_platform.core.settings import get_settings
 from qa_platform.execution.factory import get_change_service, get_execution_service
@@ -23,6 +27,8 @@ from qa_platform.gateway.llm import get_chat_model, get_embeddings
 from qa_platform.knowledge.factory import get_rag_service, get_retriever, get_store
 from qa_platform.knowledge.ingest import ingest
 from qa_platform.knowledge.models import RetrievedChunk
+from qa_platform.learning.check import run_comparison
+from qa_platform.learning.stacks import build_knowledge_stacks, build_prompt_stacks
 from qa_platform.observability.tracer import span, start_run
 from qa_platform.storage import repository as repo
 from qa_platform.storage.db import init_db
@@ -316,6 +322,209 @@ def cmd_report(args: argparse.Namespace) -> int:
     return 0 if result.status == "passed" else 1
 
 
+def cmd_eval(args: argparse.Namespace) -> int:
+    from qa_platform.evaluation.orchestrator import EvalOptions, run_all, run_suite
+    from qa_platform.evaluation.report import render
+
+    ids = frozenset(i.strip() for i in args.ids.split(",") if i.strip()) if args.ids else None
+    opts = EvalOptions(
+        limit=args.limit,
+        ids=ids,
+        judge=not args.no_judge,
+        k=args.k,
+        update_baseline=args.update_baseline,
+    )
+    outcomes = run_all(opts) if args.suite == "all" else [run_suite(args.suite, opts)]
+    for result, gate in outcomes:
+        print(render(result, gate), end="\n\n")
+    failed = [r.suite for r, g in outcomes if not g.passed]
+    print("GATES: " + ("all passed" if not failed else f"FAILED: {failed}"))
+    return 1 if (args.gate and failed) else 0
+
+
+def cmd_feedback_add(args: argparse.Namespace) -> int:
+    run = repo.find_run(args.run_id)
+    if run is None:
+        print(f"No run found starting with '{args.run_id}'")
+        return 1
+    if args.rating == "correct" and not (args.correction or "").strip():
+        print("rating 'correct' needs --correction", file=sys.stderr)
+        return 2
+    fid = repo.add_feedback(run.id, args.rating, args.comment, args.correction)
+    print(f"feedback {fid[:12]} saved as pending (run {run.id[:8]}, {run.kind})")
+    return 0
+
+
+def _print_feedback(info: dict) -> None:
+    print(
+        f"feedback {info['feedback_id'][:12]}  rating={info['rating']}  "
+        f"review={info['review_status']}  run={info['run_kind']}"
+    )
+    for key in ("question", "task"):
+        if info.get(key):
+            print(f"  {key}: {info[key]}")
+    if info.get("answer"):
+        print(f"  answer: {str(info['answer'])[:300]}")
+    if info.get("retrieved"):
+        print("  retrieved: " + "; ".join(info["retrieved"]))
+    if info.get("tools"):
+        print(f"  tools: {info['tools']}")
+    for key in ("comment", "correction"):
+        if info.get(key):
+            print(f"  {key}: {info[key]}")
+
+
+def cmd_learn(args: argparse.Namespace) -> int:
+    from qa_platform.core.prompts import load_prompt
+    from qa_platform.evaluation import datasets as ds
+    from qa_platform.knowledge.rag import NO_ANSWER
+    from qa_platform.learning.artifacts import parse_must_include
+    from qa_platform.learning.factory import get_learning_service
+
+    svc = get_learning_service()
+    s = get_settings()
+    cmd = args.learn_cmd
+
+    def existing_rows() -> list:
+        return ds.load_feedback_cases()[1]
+
+    if cmd == "pending":
+        rows = repo.list_feedback("pending")
+        for fb in rows:
+            _print_feedback(svc.describe(fb.id))
+            print()
+        print(f"{len(rows)} pending")
+        return 0
+    if cmd == "show":
+        _print_feedback(svc.describe(args.feedback_id))
+        return 0
+    if cmd == "review":
+        fb = svc.review(args.feedback_id, approve=args.approve)
+        print(f"feedback {fb.id[:12]} is now {fb.review_status}")
+        return 0
+    if cmd == "stage":
+        ids = svc.stage(
+            args.feedback_id,
+            knowledge=args.knowledge,
+            regression=args.regression,
+            example=args.example,
+            skill=args.skill,
+            must_include=parse_must_include(args.must_include),
+            expect=args.expect,
+            source=args.source,
+            contains=args.contains,
+            forbid=tuple(args.forbid or ()),
+        )
+        print("staged: " + ", ".join(i[:8] for i in ids))
+        print("next: python -m qa_platform.cli learn check   (add --with-rag for abstain rows)")
+        return 0
+    if cmd == "status":
+        items = svc.staged()
+        for item in items:
+            what = (
+                item.payload.get("path")
+                or item.payload.get("row", {}).get("id")
+                or item.payload.get("task")
+            )
+            print(f"{item.id[:8]}  {item.action:<11} feedback={item.feedback_id[:8]}  {what}")
+        print(f"{len(items)} staged, set hash {svc.staged_hash()[:8]}")
+        return 0
+    if cmd == "check":
+        tolerance = args.tolerance if args.tolerance is not None else s.learning_tolerance
+        report = svc.check(
+            lambda: build_knowledge_stacks(svc.staged_docs(), args.with_rag),
+            golden=ds.load_rag_cases()[1],
+            existing=existing_rows(),
+            with_rag=args.with_rag,
+            tolerance=tolerance,
+        )
+        print(report.render())
+        return 0 if report.passed else 1
+    if cmd == "release":
+        done = svc.release()
+        print(f"released: {done}")
+        print("now: git add knowledge_base/learned datasets && git commit")
+        print(
+            "then: python -m qa_platform.cli eval feedback && "
+            "python -m qa_platform.cli eval all --update-baseline"
+        )
+        return 0
+    if cmd == "unstage":
+        svc.unstage(args.item_id)
+        print("unstaged")
+        return 0
+    if cmd == "rollback":
+        print(f"rolled back a {svc.rollback(args.item_id)} item")
+        return 0
+    if cmd == "trend":
+        rows = repo.eval_trend(args.suite, args.metric)
+        for started, sha, avg in rows:
+            print(f"{started:%Y-%m-%d %H:%M}  {sha or '-':<9} {avg:.3f}")
+        if not rows:
+            print("No eval runs for that suite/metric yet.")
+        return 0
+    # ab-prompt
+    if NO_ANSWER not in " ".join(load_prompt(args.prompt).split()):
+        print("The prompt must contain the exact refusal sentence from rag.py", file=sys.stderr)
+        return 2
+    tolerance = args.tolerance if args.tolerance is not None else s.learning_tolerance
+    report = run_comparison(
+        lambda: build_prompt_stacks(args.prompt),
+        golden=ds.load_rag_cases()[1],
+        existing=existing_rows(),
+        staged=[],
+        with_rag=True,
+        tolerance=tolerance,
+    )
+    print(report.render())
+    if report.passed:
+        print(
+            f"\nTo adopt: set QAP_RAG_PROMPT={args.prompt} in .env, then "
+            "`eval all --update-baseline` and commit."
+        )
+    return 0 if report.passed else 1
+
+
+def cmd_migrate(check: bool, stamp: bool) -> int:
+    from qa_platform.storage.migrate import (
+        current_revision,
+        head_revision,
+        is_current,
+        stamp_head,
+        upgrade_to_head,
+    )
+
+    if check:
+        ok = is_current()
+        print(
+            f"database revision {current_revision()}, code expects {head_revision()}: "
+            f"{'ok' if ok else 'OUT OF DATE'}"
+        )
+        return 0 if ok else 1
+    if stamp:
+        stamp_head()
+        print(f"database stamped at revision {current_revision()}")
+        return 0
+    upgrade_to_head()
+    print(f"database is at revision {current_revision()}")
+    return 0
+
+
+def cmd_quality_report(args: argparse.Namespace) -> int:
+    from qa_platform.reporting.collect import collect
+    from qa_platform.reporting.render import build_sections, to_html, to_markdown, verdict
+
+    data = collect(args.since_hours)
+    sections = build_sections(data)
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "quality-report.md").write_text(to_markdown(data, sections), encoding="utf-8")
+    (out / "quality-report.html").write_text(to_html(data, sections), encoding="utf-8")
+    result = verdict(data)
+    print(f"quality report: {result}  ->  {out / 'quality-report.md'}  and  .html")
+    return 1 if (args.fail_on_gate and result == "FAILED") else 0
+
+
 def main() -> int:
     configure_logging()
     parser = argparse.ArgumentParser(prog="qa-platform")
@@ -370,6 +579,85 @@ def main() -> int:
     ag.add_argument("--skill", choices=SKILLS, default=None, help="use a task playbook")
     pr = sub.add_parser("proposal", help="show a stored change proposal")
     pr.add_argument("proposal_id")
+
+    ev = sub.add_parser("eval", help="run an evaluation suite and check its quality gates")
+    ev.add_argument(
+        "suite",
+        choices=[
+            "execution",
+            "calibration",
+            "retrieval",
+            "rag",
+            "agent",
+            "generation",
+            "feedback",
+            "all",
+        ],
+    )
+
+    ev.add_argument("--limit", type=int, default=None)
+    ev.add_argument("--ids", default=None, help="comma-separated case ids")
+    ev.add_argument("--no-judge", action="store_true", help="skip LLM-judge metrics")
+    ev.add_argument("--k", type=int, default=5, help="retrieval depth")
+    ev.add_argument("--gate", action="store_true", help="exit 1 when a gate fails")
+    ev.add_argument(
+        "--update-baseline",
+        action="store_true",
+        help="save the means as the new baseline (only if gates pass)",
+    )
+
+    fa = sub.add_parser("feedback-add", help="record feedback on a run (starts as pending)")
+    fa.add_argument("run_id")
+    fa.add_argument("--rating", choices=["accept", "reject", "correct"], required=True)
+    fa.add_argument("--comment", default=None)
+    fa.add_argument("--correction", default=None)
+
+    lr = sub.add_parser("learn", help="review feedback, then stage, check and release it")
+    ls = lr.add_subparsers(dest="learn_cmd", required=True)
+    ls.add_parser("pending")
+    ls.add_parser("status")
+    ls.add_parser("release")
+    ls.add_parser("show").add_argument("feedback_id")
+    rv = ls.add_parser("review")
+    rv.add_argument("feedback_id")
+    grp = rv.add_mutually_exclusive_group(required=True)
+    grp.add_argument("--approve", action="store_true")
+    grp.add_argument("--reject", action="store_true")
+    st = ls.add_parser("stage")
+    st.add_argument("feedback_id")
+    st.add_argument("--knowledge", action="store_true")
+    st.add_argument("--regression", action="store_true")
+    st.add_argument("--example", action="store_true")
+    st.add_argument("--skill", default=None)
+    st.add_argument("--must-include", default=None, help="'8 percent|8%%;tax' (; = AND, | = OR)")
+    st.add_argument("--expect", choices=["answer", "abstain"], default="answer")
+    st.add_argument("--source", default=None)
+    st.add_argument("--contains", default=None)
+    st.add_argument("--forbid", action="append", default=None)
+    ck = ls.add_parser("check")
+    ck.add_argument("--with-rag", action="store_true")
+    ck.add_argument("--tolerance", type=float, default=None)
+    ls.add_parser("unstage").add_argument("item_id")
+    ls.add_parser("rollback").add_argument("item_id")
+    tr = ls.add_parser("trend")
+    tr.add_argument("suite")
+    tr.add_argument("metric")
+    ab = ls.add_parser("ab-prompt")
+    ab.add_argument("prompt", help="e.g. rag_answer.v2")
+    ab.add_argument("--tolerance", type=float, default=None)
+
+    mg = sub.add_parser("migrate", help="apply database migrations")
+    mg.add_argument("--check", action="store_true", help="exit 1 when the schema is out of date")
+    mg.add_argument(
+        "--stamp",
+        action="store_true",
+        help="mark an existing database as current without changing it",
+    )
+    qr = sub.add_parser("quality-report", help="write reports/quality-report.md and .html")
+    qr.add_argument("--since-hours", type=int, default=24)
+    qr.add_argument("--out", default="reports")
+    qr.add_argument("--fail-on-gate", action="store_true")
+
     args = parser.parse_args()
 
     try:
@@ -378,10 +666,15 @@ def main() -> int:
 
         if args.command == "serve":
             return cmd_serve(args.host, args.port)
+        if args.command == "migrate":
+                    return cmd_migrate(args.check, args.stamp)
         init_db()
         if args.command == "init-db":
             print(f"Tables ready in {get_settings().database_url}")
             return 0
+        if args.command == "quality-report":
+            return cmd_quality_report(args)
+
         if args.command == "demo":
             return demo()
         if args.command == "runs":
@@ -414,6 +707,15 @@ def main() -> int:
             return cmd_agent(args.text, args.thread, args.yes, args.skill)
         if args.command == "proposal":
             return cmd_proposal(args.proposal_id)
+
+        if args.command == "eval":
+            return cmd_eval(args)
+
+        if args.command == "feedback-add":
+            return cmd_feedback_add(args)
+        if args.command == "learn":
+            return cmd_learn(args)
+
 
     except QAPlatformError as exc:
         print(f"Configuration error: {exc}", file=sys.stderr)

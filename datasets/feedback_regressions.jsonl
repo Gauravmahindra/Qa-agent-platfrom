@@ -1,0 +1,1 @@
+{"id": "fb_0fcb9285ce19", "question": "How is tax calculated?", "tags": ["feedback"], "answerable": true, "expected_chunks": [{"source": "learned/fb_0fcb9285ce19.md", "contains": "LEARNED-0fcb9285ce19"}], "reference_answer": "Tax is 8 percent of the item total (REQ-CHK-002).", "must_include": [["8 percent", "8%"]]}

@@ -49,4 +49,27 @@ tools:
 mcp-demo:
 	python -m qa_platform.mcp_server.demo_client
 
+.PHONY: eval eval-fast
+eval:
+	python -m qa_platform.cli eval all --gate
 
+eval-fast:
+	python -m qa_platform.cli eval all --no-judge --limit 5	
+
+
+.PHONY: learn-status
+learn-status:
+	python -m qa_platform.cli learn pending && python -m qa_platform.cli learn status
+
+.PHONY: migrate quality-report ci-local docker-up
+migrate:
+	python -m qa_platform.cli migrate
+
+quality-report:
+	python -m qa_platform.cli quality-report
+
+ci-local:
+	ruff check src tests && ruff format --check src tests && pytest -m unit && python -m qa_platform.cli eval execution --gate
+
+docker-up:
+	docker compose up -d --build	

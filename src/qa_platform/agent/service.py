@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -37,6 +38,9 @@ class AgentResult:
             "steps": self.steps,
             "stop_reason": self.stop_reason,
             "tools": [t["tool"] for t in self.tool_calls],
+            "failed_calls": [
+                f"{t['tool']}:{t['error_code']}" for t in self.tool_calls if t["ok"] is False
+            ],
             "answer": self.answer[:500],
         }
 
@@ -81,10 +85,19 @@ def tool_trace(messages: list[BaseMessage]) -> list[dict[str, Any]]:
 
 
 class AgentService:
-    def __init__(self, graph: Any, limits: AgentLimits, skills: tuple[str, ...] = ()) -> None:
+    """Runs the graph, handles pause/resume, returns a structured result."""
+
+    def __init__(
+        self,
+        graph: Any,
+        limits: AgentLimits,
+        skills: tuple[str, ...] = (),
+        examples: Callable[[str, str], str] | None = None,
+    ) -> None:
         self.graph = graph
         self.limits = limits
         self.skills = tuple(skills)
+        self.examples = examples
         self.recursion_limit = limits.max_steps * 3 + 6
 
     # ------------------------------------------------------------------ public
@@ -94,16 +107,21 @@ class AgentService:
         thread_id = thread_id or new_id()
         if self._pending(self._config(thread_id)) is not None:
             raise AgentError("This thread is waiting for an approval. Resume it first.")
+        content = task
+        if skill and self.examples is not None:
+            block = self.examples(skill, task)
+            if block:
+                content = f"{task}\n\n{block}"
         payload = {
-            "messages": [HumanMessage(content=task)],
+            "messages": [HumanMessage(content=content)],
             "steps": 0,
             "tool_calls_made": 0,
-            "seen": {},  # budgets reset per task
+            "seen": {},
             "approved": None,
             "stop_reason": None,
             "skill": skill,
         }
-        return self._drive(payload, thread_id, task)
+        return self._drive(payload, thread_id, task)  # the trace keeps the ORIGINAL task
 
     def resume(self, thread_id: str, approve: bool, reason: str | None = None) -> AgentResult:
         if self._pending(self._config(thread_id)) is None:

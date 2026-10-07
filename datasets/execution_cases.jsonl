@@ -1,0 +1,7 @@
+{"id":"e01_ui_smoke","spec":{"target":"ui","suite":"smoke","env":"qa"},"expected":{"status":"passed","total":5,"passed":5,"failed":0,"errors":0,"skipped":0}}
+{"id":"e02_ui_regression_mixed","spec":{"target":"ui","suite":"regression","env":"qa"},"expected":{"status":"failed","total":3,"passed":1,"failed":1,"skipped":1,"failed_tests":["tests/ui/test_mixed.py::test_fail_assertion"]}}
+{"id":"e03_api_smoke","spec":{"target":"api","suite":"smoke"},"expected":{"status":"passed","total":1,"passed":1}}
+{"id":"e04_api_login_selects_nothing","spec":{"target":"api","suite":"login"},"expected":{"status":"no_tests","total":0}}
+{"id":"e05_collection_error","spec":{"suite":"all","node_ids":["tests/broken/test_collect_error.py"]},"expected":{"status":"error","total":1,"errors":1}}
+{"id":"e06_timeout","spec":{"suite":"all","node_ids":["tests/ui/test_slow.py"],"timeout_s":3},"expected":{"status":"timeout","total":0}}
+{"id":"e07_exact_node_id","spec":{"suite":"all","node_ids":["tests/ui/test_pass.py::test_a_ok"]},"expected":{"status":"passed","total":1,"passed":1}}

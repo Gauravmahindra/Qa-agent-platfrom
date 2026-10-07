@@ -25,6 +25,7 @@ dependencies = [
   "mcp>=1.10,<2",
   "langgraph>=0.4,<2",
   "langgraph-checkpoint-sqlite>=2.0",
+  "alembic>=1.13,<2"
 ]
 
 [project.optional-dependencies]
@@ -53,6 +54,8 @@ pythonpath = ["."]
 [tool.ruff]
 line-length = 100
 src = ["src", "tests"]
+extend-exclude = ["migrations/versions"]
+
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM"]
 
@@ -60,4 +63,3 @@ select = ["E", "F", "I", "UP", "B", "SIM"]
 python_version = "3.12"
 strict = true
 ignore_missing_imports = true
-

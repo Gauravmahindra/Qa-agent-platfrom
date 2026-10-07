@@ -79,6 +79,13 @@ class Settings(BaseSettings):
     proposals_dir: Path = Path(".data/proposals")
     mcp_allow_write: bool = False
 
+    rag_prompt: str = "rag_answer.v1"
+    fewshot_k: int = 0  # approved examples added to skill tasks (0 = off)
+    fewshot_max_chars: int = 3000
+    learning_tolerance: float = 0.05
+
+    db_auto_create: bool = True  # False in Docker/prod: the schema comes from migrations
+
     @field_validator("target_repo", "target_python", mode="before")
     @classmethod
     def _blank_is_none(cls, value: object) -> object:

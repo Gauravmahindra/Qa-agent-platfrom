@@ -112,3 +112,32 @@ class EvalResultRecord(Base):
     passed: Mapped[bool] = mapped_column(Boolean, default=False)
     reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     details: Mapped[Any] = mapped_column(JSON, nullable=True)
+
+
+class LearningItemRecord(Base):
+    """One approved lesson: a knowledge fix, a regression case or a few-shot example."""
+
+    __tablename__ = "learning_items"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    feedback_id: Mapped[str] = mapped_column(
+        String(32), ForeignKey("feedback.id", ondelete="CASCADE"), index=True
+    )
+    action: Mapped[str] = mapped_column(String(20), index=True)  # knowledge|regression|example
+    status: Mapped[str] = mapped_column(String(20), default="staged", index=True)
+    payload: Mapped[Any] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    released_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class LearningCheckRecord(Base):
+    """Result of an A/B check, tied to the exact staged set it evaluated."""
+
+    __tablename__ = "learning_checks"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    staged_hash: Mapped[str] = mapped_column(String(64), index=True)
+    passed: Mapped[bool] = mapped_column(Boolean, default=False)
+    with_rag: Mapped[bool] = mapped_column(Boolean, default=False)
+    report: Mapped[Any] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

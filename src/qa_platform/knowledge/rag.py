@@ -74,10 +74,17 @@ def _as_text(content: Any) -> str:
 
 
 class RagService:
-    def __init__(self, retriever: RetrieverLike, llm: ChatLike, max_context_chars: int = 6000):
+    def __init__(
+        self,
+        retriever: RetrieverLike,
+        llm: ChatLike,
+        max_context_chars: int = 6000,
+        prompt_name: str = PROMPT_NAME,
+    ):
         self.retriever = retriever
         self.llm = llm
         self.max_context_chars = max_context_chars
+        self.prompt_name = prompt_name
 
     def ask(
         self, question: str, top_k: int | None = None, source_type: str | None = None
@@ -102,7 +109,7 @@ class RagService:
     def _generate(self, run_id: str, question: str, chunks: list[RetrievedChunk]) -> RagAnswer:
         context, used = build_context(chunks, self.max_context_chars)
         messages = [
-            SystemMessage(content=load_prompt(PROMPT_NAME)),
+            SystemMessage(content=load_prompt(self.prompt_name)),
             HumanMessage(content=f"<context>\n{context}\n</context>\n\nQuestion: {question}"),
         ]
         with span("node", "generate_answer"):

@@ -1,7 +1,65 @@
+x-qap-env: &qap-env
+  QAP_ENV: prod
+  QAP_DB_AUTO_CREATE: "false"
+  QAP_DATABASE_URL: postgresql+psycopg://qap:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/qap
+  QAP_QDRANT_URL: http://qdrant:6333
+  QAP_OLLAMA_BASE_URL: ${COMPOSE_OLLAMA_URL:-http://host.docker.internal:11434}
+  QAP_API_KEY: ${QAP_API_KEY:?set QAP_API_KEY in .env}
+  QAP_LLM_PROVIDER: ${QAP_LLM_PROVIDER:-ollama}
+  QAP_LLM_MODEL: ${QAP_LLM_MODEL:-llama3.1:8b}
+  QAP_EMBEDDING_MODEL: ${QAP_EMBEDDING_MODEL:-nomic-embed-text}
+
 services:
-  qdrant:
-    image: qdrant/qdrant:latest          # pin an exact tag in production
-    ports:
-      - "6333:6333"
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: qap
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: qap
     volumes:
-      - ./.data/qdrant_server:/qdrant/storage
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U qap"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  qdrant:
+    image: qdrant/qdrant:latest        # pin an exact tag for real deployments
+    volumes:
+      - qdrant_data:/qdrant/storage
+
+  migrate:                             # one-shot: runs to completion before the API starts
+    build: .
+    command: ["python", "-m", "qa_platform.cli", "migrate"]
+    environment: *qap-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    build: .
+    environment: *qap-env
+    ports:
+      - "8000:8000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"    # reach Ollama running on your Mac
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      qdrant:
+        condition: service_started
+
+  ollama:                              # optional: docker compose --profile local-llm up
+    image: ollama/ollama:latest
+    profiles: ["local-llm"]
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+
+volumes:
+  pgdata:
+  qdrant_data:
+  ollama_data:

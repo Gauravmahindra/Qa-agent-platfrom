@@ -1,0 +1,223 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      llm_suites:
+        description: LLM-backed evaluation suites (needs a model)
+        type: choice
+        options: [none, retrieval, rag, agent, all]
+        default: none
+      llm_provider:
+        description: Where the chat model runs
+        type: choice
+        options: [openai_compatible, ollama]
+        default: openai_compatible
+      run_target_tests:
+        description: Also run the target repo's smoke tests through the platform
+        type: boolean
+        default: false
+      update_baseline:
+        description: Upload new baseline files as an artifact (you commit them)
+        type: boolean
+        default: false
+  # schedule:                         # nightly LLM evaluation, disabled by default
+  #   - cron: "0 3 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  static:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - run: pip install -e ".[dev]"
+      - run: ruff check src tests
+      - run: ruff format --check src tests
+      - name: Type check (informational until the codebase is clean)
+        run: mypy src
+        continue-on-error: true
+
+  unit:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - run: pip install -e ".[dev]"
+      - run: pytest -m unit --cov=qa_platform --cov-report=term --cov-report=xml
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coverage
+          path: coverage.xml
+          if-no-files-found: ignore
+
+  migrations:
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: qap
+          POSTGRES_PASSWORD: qap
+          POSTGRES_DB: qap
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U qap" --health-interval 5s
+          --health-timeout 5s --health-retries 10
+    env:
+      QAP_DATABASE_URL: postgresql+psycopg://qap:qap@localhost:5432/qap
+      QAP_DB_AUTO_CREATE: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - run: pip install -e ".[dev,postgres]"
+      - run: python -m qa_platform.cli migrate
+      - run: python -m qa_platform.cli migrate --check
+      - name: Repository layer works on real Postgres
+        run: pytest -m integration tests/integration/test_postgres.py
+
+  docker:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t qa-platform:ci .
+      - name: Smoke test the image
+        run: |
+          docker run --rm qa-platform:ci python -m qa_platform.cli --help > /dev/null
+          test "$(docker run --rm qa-platform:ci id -u)" = "10001"
+
+  quality:
+    needs: [static, unit]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      QAP_ENV: ci
+      QAP_DATABASE_URL: sqlite:///.data/ci.db
+      LLM_SUITES: ${{ inputs.llm_suites || 'none' }}
+      UPDATE_FLAG: ${{ inputs.update_baseline && '--update-baseline' || '' }}
+      QAP_LLM_PROVIDER: ${{ inputs.llm_provider || 'openai_compatible' }}
+      QAP_LLM_MODEL: ${{ vars.LLM_MODEL || 'llama3.2:3b' }}
+      QAP_OPENAI_COMPATIBLE_BASE_URL: ${{ vars.LLM_BASE_URL }}
+      QAP_OPENAI_COMPATIBLE_API_KEY: ${{ secrets.LLM_API_KEY }}
+      QAP_JUDGE_PROVIDER: ${{ vars.JUDGE_PROVIDER }}
+      QAP_JUDGE_MODEL: ${{ vars.JUDGE_MODEL }}
+      QAP_EMBEDDING_MODEL: nomic-embed-text
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - run: pip install -e ".[dev,openai-compatible]"
+
+      - name: Execution accuracy on the golden repo (no LLM needed)
+        id: eval_exec
+        continue-on-error: true
+        run: python -m qa_platform.cli eval execution --gate
+
+      - name: Install Ollama (embeddings, and the chat model when provider is ollama)
+        if: env.LLM_SUITES != 'none'
+        run: |
+          curl -fsSL https://ollama.com/install.sh | sh
+          (ollama serve > ollama.log 2>&1 &)
+          for i in $(seq 1 30); do curl -fsS localhost:11434/api/tags > /dev/null && break; sleep 2; done
+          ollama pull "$QAP_EMBEDDING_MODEL"
+          if [ "$QAP_LLM_PROVIDER" = "ollama" ]; then ollama pull "$QAP_LLM_MODEL"; fi
+
+      - name: Index the knowledge base
+        if: env.LLM_SUITES != 'none'
+        run: python -m qa_platform.cli ingest
+
+      - name: LLM-backed evaluation
+        id: eval_llm
+        if: env.LLM_SUITES != 'none'
+        continue-on-error: true
+        run: python -m qa_platform.cli eval "$LLM_SUITES" --gate $UPDATE_FLAG
+
+      - name: Checkout the target automation repo
+        if: inputs.run_target_tests
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.TARGET_REPO }}
+          token: ${{ secrets.TARGET_REPO_TOKEN || github.token }}
+          path: target
+
+      - name: Prepare the target repo environment
+        if: inputs.run_target_tests
+        run: |
+          python -m venv target/.venv
+          target/.venv/bin/pip install -r target/requirements.txt
+          target/.venv/bin/playwright install --with-deps chromium
+
+      - name: Target repo smoke tests, run through the platform
+        id: target_tests
+        if: inputs.run_target_tests
+        continue-on-error: true
+        env:
+          QAP_TARGET_REPO: ${{ github.workspace }}/target
+          QAP_TARGET_PYTHON: ${{ github.workspace }}/target/.venv/bin/python
+          QAP_RUNNER_ENV_PASSTHROUGH: STANDARD_USER_PASSWORD
+          STANDARD_USER_PASSWORD: ${{ secrets.STANDARD_USER_PASSWORD }}
+        run: |
+          rc=0
+          python -m qa_platform.cli run-tests --target ui --suite smoke --env qa || rc=1
+          python -m qa_platform.cli run-tests --target api --suite smoke || rc=1
+          exit $rc
+
+      - name: Quality report
+        if: always()
+        run: |
+          python -m qa_platform.cli quality-report --since-hours 24 --out reports
+          cat reports/quality-report.md >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: quality-report
+          path: |
+            reports/
+            .data/runs/
+            .data/ci.db*
+          retention-days: 14
+          if-no-files-found: ignore
+
+      - uses: actions/upload-artifact@v4
+        if: inputs.update_baseline
+        with:
+          name: new-baselines
+          path: datasets/baselines/
+          if-no-files-found: warn
+
+      - name: Enforce quality gates
+        if: always()
+        run: |
+          echo "execution eval : ${{ steps.eval_exec.outcome }}"
+          echo "llm evaluation : ${{ steps.eval_llm.outcome }}"
+          echo "target tests   : ${{ steps.target_tests.outcome }}"
+          for outcome in "${{ steps.eval_exec.outcome }}" "${{ steps.eval_llm.outcome }}" "${{ steps.target_tests.outcome }}"; do
+            if [ "$outcome" = "failure" ]; then exit 1; fi
+          done

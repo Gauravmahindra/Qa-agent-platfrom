@@ -101,3 +101,29 @@ def test_agent_run_and_decision_endpoints(client):
     assert done.json()["status"] == "completed"
     assert client.post("/v1/agent/nothing/decision", json={"approve": True}).status_code == 400
     assert client.post("/v1/agent/bad id!/decision", json={"approve": True}).status_code == 422
+
+
+def test_a_correction_needs_text(client):
+    with start_run("rag_query") as run:
+        pass
+    bare = client.post("/v1/feedback", json={"run_id": run.id, "rating": "correct"})
+    assert bare.status_code == 422
+    full = client.post(
+        "/v1/feedback",
+        json={"run_id": run.id, "rating": "correct", "correction": "Tax is 8 percent."},
+    )
+    assert full.json()["review_status"] == "pending"
+
+
+def test_production_refuses_to_start_without_an_api_key(db, monkeypatch):
+    from qa_platform.core.errors import ConfigurationError
+
+    monkeypatch.setenv("QAP_ENV", "prod")
+    monkeypatch.delenv("QAP_API_KEY", raising=False)
+    get_settings.cache_clear()
+    try:
+        with pytest.raises(ConfigurationError, match="QAP_API_KEY"), TestClient(app):
+            pass
+    finally:
+        monkeypatch.delenv("QAP_ENV")
+        get_settings.cache_clear()

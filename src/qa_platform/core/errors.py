@@ -31,3 +31,11 @@ class ChangeRejectedError(ExecutionError):
         self.code = code
         self.retryable = retryable
         self.hint = hint
+
+
+class EvaluationError(QAPlatformError):
+    """An evaluation dataset or configuration is invalid."""
+
+
+class LearningError(QAPlatformError):
+    """A learning-loop request was invalid, unsafe or not yet allowed."""

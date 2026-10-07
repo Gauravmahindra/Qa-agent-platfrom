@@ -60,7 +60,7 @@ def get_retriever() -> HybridRetriever:
 @lru_cache(maxsize=1)
 def get_rag_service() -> RagService:
     s = get_settings()
-    return RagService(get_retriever(), get_chat_model(), s.rag_max_context_chars)
+    return RagService(get_retriever(), get_chat_model(), s.rag_max_context_chars, s.rag_prompt)
 
 
 def reset_knowledge_caches() -> None:

@@ -12,6 +12,7 @@ from qa_platform.core.errors import ConfigurationError
 from qa_platform.core.prompts import load_prompt
 from qa_platform.core.settings import Settings, get_settings
 from qa_platform.gateway.llm import get_chat_model
+from qa_platform.learning.examples import ExampleStore
 from qa_platform.tools.factory import get_registry
 
 RISKS = {"read", "execute", "write"}
@@ -66,7 +67,8 @@ def get_agent_service() -> AgentService:
         checkpointer=_checkpointer(s),
         skills=skills,
     )
-    return AgentService(graph, limits, skills=SKILLS)
+    examples = ExampleStore(s.fewshot_k, s.fewshot_max_chars).block_for if s.fewshot_k > 0 else None
+    return AgentService(graph, limits, skills=SKILLS, examples=examples)
 
 
 def reset_agent_caches() -> None:

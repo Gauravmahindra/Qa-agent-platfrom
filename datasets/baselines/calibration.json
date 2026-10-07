@@ -1,0 +1,21 @@
+{
+  "suite": "calibration",
+  "dataset_version": "ef8773385e8a",
+  "means": {
+    "judge_agreement": 1.0,
+    "run_ok": 1.0,
+    "fail_detection": 1.0
+  },
+  "config": {
+    "llm": "ollama/llama3.1:8b",
+    "judge": "ollama/llama3.1:8b",
+    "embedding": "ollama/nomic-embed-text",
+    "chunking": "800/120",
+    "top_k": 5,
+    "rerank": "none",
+    "rag_prompt": "rag_answer.v1",
+    "agent_prompt": "qa_agent.v1",
+    "git_sha": "3c4a158"
+  },
+  "created_at": "2026-10-07T09:31:17.156693+00:00"
+}

@@ -1,0 +1,28 @@
+{
+  "suite": "rag",
+  "dataset_version": "57061ce5af8d",
+  "means": {
+    "answerable_answered": 0.9333,
+    "must_include": 0.9333,
+    "citation_valid": 0.9333,
+    "citation_source_correct": 0.9333,
+    "faithfulness": 0.9643,
+    "answer_relevancy": 0.9643,
+    "answer_correctness": 1.0,
+    "judge_ok": 1.0,
+    "run_ok": 1.0,
+    "unanswerable_abstained": 1.0
+  },
+  "config": {
+    "llm": "ollama/llama3.1:8b",
+    "judge": "ollama/llama3.1:8b",
+    "embedding": "ollama/nomic-embed-text",
+    "chunking": "800/120",
+    "top_k": 5,
+    "rerank": "none",
+    "rag_prompt": "rag_answer.v1",
+    "agent_prompt": "qa_agent.v1",
+    "git_sha": "3c4a158"
+  },
+  "created_at": "2026-10-07T09:33:15.579157+00:00"
+}

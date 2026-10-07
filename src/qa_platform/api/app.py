@@ -9,7 +9,7 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Request
 from fastapi import Path as PathParam
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from qa_platform.agent.factory import get_agent_service
 from qa_platform.agent.service import AgentService
@@ -29,7 +29,10 @@ log = get_logger(__name__)
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     configure_logging()
-    init_db()
+    s = get_settings()
+    if s.env == "prod" and not s.api_key.get_secret_value():
+        raise ConfigurationError("QAP_API_KEY must be set when QAP_ENV=prod")
+    init_db()  # in production this refuses an un-migrated database
     yield
 
 
@@ -115,6 +118,12 @@ class FeedbackRequest(BaseModel):
     rating: Literal["accept", "reject", "correct"]
     comment: str | None = Field(default=None, max_length=2000)
     correction: str | None = Field(default=None, max_length=4000)
+
+    @model_validator(mode="after")
+    def _correction_needed(self) -> "FeedbackRequest":
+        if self.rating == "correct" and not (self.correction or "").strip():
+            raise ValueError("rating 'correct' needs a correction")
+        return self
 
 
 class AgentRunRequest(BaseModel):

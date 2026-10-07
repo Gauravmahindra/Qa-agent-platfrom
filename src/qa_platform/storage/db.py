@@ -12,6 +12,7 @@ from sqlalchemy import Engine, create_engine, event
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session, sessionmaker
 
+from qa_platform.core.errors import ConfigurationError
 from qa_platform.core.settings import get_settings
 from qa_platform.storage.models import Base
 
@@ -58,7 +59,15 @@ def session_scope() -> Iterator[Session]:
 
 
 def init_db() -> None:
-    Base.metadata.create_all(get_engine())
+    """Dev and tests create tables directly. Production requires migrations."""
+    if get_settings().db_auto_create:
+        Base.metadata.create_all(get_engine())
+        return
+    from qa_platform.storage.migrate import is_current  # lazy: avoids an import cycle
+    if not is_current():
+        raise ConfigurationError(
+            "The database schema is not up to date. Run: python -m qa_platform.cli migrate"
+        )
 
 
 def reset_db_caches() -> None:
